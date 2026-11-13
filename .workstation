@@ -1,0 +1,10 @@
+{
+  "name": "PrepKit",
+  "kind": "app",
+  "stack": ["Tauri", "Rust", "React"],
+  "owner": "nyaridev",
+  "status": "prototyping",
+  "description": "Asset-prep toolkit with Pixel Fix and Audio Convert, as an exe and a CLI for agents.",
+  "tags": ["public", "asset-pipeline", "desktop", "cli"],
+  "notes": "Merges the old pixel-fix and audio-normalize tools."
+}
