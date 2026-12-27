@@ -1,0 +1,36 @@
+# Check: `scripts/check.py`, the CLI through its launcher, and the real app on a hidden desktop, for every push to main and
+# every pull request.
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      # The window's version of Rust, with its parts, comes from `app/rust-toolchain.toml`.
+      - run: rustup toolchain install
+        working-directory: app
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            app
+      - run: python -B scripts/check.py --locked
+      - run: .\prepkit.cmd --help
+      - run: cargo build --locked
+        working-directory: app
+      - run: python -B scripts/smoke.py

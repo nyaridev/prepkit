@@ -1,18 +1,13 @@
 # Builds
 target/
-dist/
-release/
-src-tauri/gen/
-
-# Mobile icons that `tauri icon` also makes (PrepKit is desktop only)
-src-tauri/icons/android/
-src-tauri/icons/ios/
-
-# Dependencies
-node_modules/
+/release/
+__pycache__/
 
 # The CLI that prepkit.cmd downloads
-bin/
+/bin/
+
+# Files put aside
+/_dump/
 
 # Local
 .env
