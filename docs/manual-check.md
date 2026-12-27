@@ -26,7 +26,8 @@ the installer. Run it before a release, and after a change to the part it covers
 
 - [ ] The tray icon is sharp and readable on a light and a dark taskbar. A click opens the window, a right click the menu.
 - [ ] A right click on the taskbar button offers the tools, Settings and Quit, and each works.
-- [ ] Quit during a run opens the window and asks. "Stop and quit" ends the app once the files at hand are done.
+- [ ] Quit during a run opens the window and asks. "Stop and quit" ends the app within moments, in the
+      middle of a long recording too.
 
 ## Installer
 

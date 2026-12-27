@@ -17,7 +17,7 @@
         { "name": "N3 Test tools", "done": true, "description": "Scenes, a smoke test and one check command." },
         { "name": "N4 Installer and updates", "done": true, "description": "A wizard, and releases the app checks." },
         { "name": "N5 Move finished", "done": true, "description": "Old files put away, documents up to date." },
-        { "name": "N6 Improve", "done": false, "description": "Bugs, speed, memory and size, measured before and after." }
+        { "name": "N6 Improve", "done": true, "description": "Bugs, speed, memory and size, measured before and after." }
       ]
     }
   ]
