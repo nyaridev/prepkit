@@ -19,11 +19,11 @@ use serde::{Deserialize, Serialize};
 use crate::batch::{self, FileResult, Status, Summary};
 
 pub use fill::fix_pixels;
-pub use output::{clean_name, Output};
+pub use output::{clean_name, target, Output};
 
 pub const IMAGE_EXTENSIONS: &[&str] = &["apng", "bmp", "gif", "jpg", "jpeg", "png", "tif", "tiff", "webp"];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PixelFixOptions {
     /// Look inside sub-folders too.
@@ -40,7 +40,13 @@ pub struct PixelFixOptions {
 
 impl Default for PixelFixOptions {
     fn default() -> Self {
-        Self { recursive: false, output: Output::Replace, folder: "fixed".into(), prefix: "fixed_".into(), debug: false }
+        Self {
+            recursive: false,
+            output: Output::Replace,
+            folder: "fixed".into(),
+            prefix: "fixed_".into(),
+            debug: false,
+        }
     }
 }
 
@@ -72,7 +78,11 @@ pub fn fix_file(path: &Path, options: &PixelFixOptions) -> FileResult {
         Ok(false) => FileResult::new(path, Status::Written, "Copied (nothing to fix)"),
         Err(error) => FileResult::new(path, Status::Failed, format!("{error:#}")),
     };
-    if replacing { result } else { result.with_output(target) }
+    if replacing {
+        result
+    } else {
+        result.with_output(target)
+    }
 }
 
 /// Returns whether any pixel was filled. When nothing needs filling, a separate target gets a plain copy, so the

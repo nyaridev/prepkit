@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/prepkit-core", "crates/prepkit-cli", "src-tauri"]
+members = ["crates/prepkit-core", "crates/prepkit-cli"]
+# The window has a workspace of its own (docs/adr/0002-native-window-on-rune.md).
+exclude = ["app"]
 
 [workspace.package]
 version = "0.1.0"

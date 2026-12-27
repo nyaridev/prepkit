@@ -20,7 +20,12 @@ pub enum Output {
 
 /// Keeps a folder name or prefix to a single safe file-name part.
 pub fn clean_name(value: &str) -> String {
-    value.chars().filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect::<String>().trim().to_string()
+    value
+        .chars()
+        .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 /// Where `input` is written.
@@ -48,12 +53,20 @@ pub fn is_result(path: &Path, options: &PixelFixOptions) -> bool {
 
 fn folder_name(options: &PixelFixOptions) -> String {
     let name = clean_name(&options.folder);
-    if name.is_empty() || name == "." || name == ".." { "fixed".into() } else { name }
+    if name.is_empty() || name == "." || name == ".." {
+        "fixed".into()
+    } else {
+        name
+    }
 }
 
 fn prefix(options: &PixelFixOptions) -> String {
     let prefix = clean_name(&options.prefix);
-    if prefix.is_empty() { "fixed_".into() } else { prefix }
+    if prefix.is_empty() {
+        "fixed_".into()
+    } else {
+        prefix
+    }
 }
 
 #[cfg(test)]

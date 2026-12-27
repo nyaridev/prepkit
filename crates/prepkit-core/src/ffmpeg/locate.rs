@@ -61,18 +61,6 @@ fn short_version(raw: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::short_version;
-
-    #[test]
-    fn shortens_nightly_versions() {
-        assert_eq!(short_version("N-118858-g740d400965-20250318"), "nightly 2025-03-18");
-        assert_eq!(short_version("7.1"), "7.1");
-        assert_eq!(short_version("N-1-gabc"), "N-1");
-    }
-}
-
 /// A `Command` for ffmpeg that never opens a console window (PrepKit's window is a GUI app on Windows).
 pub fn command(path: &Path) -> Command {
     #[allow(unused_mut)]
@@ -84,4 +72,16 @@ pub fn command(path: &Path) -> Command {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_version;
+
+    #[test]
+    fn shortens_nightly_versions() {
+        assert_eq!(short_version("N-118858-g740d400965-20250318"), "nightly 2025-03-18");
+        assert_eq!(short_version("7.1"), "7.1");
+        assert_eq!(short_version("N-1-gabc"), "N-1");
+    }
 }

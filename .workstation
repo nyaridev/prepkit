@@ -1,10 +1,24 @@
 {
   "name": "PrepKit",
   "kind": "app",
-  "stack": ["Tauri", "Rust", "React"],
+  "stack": ["Rust", "Rune", "iro-ui"],
   "owner": "nyaridev",
   "status": "prototyping",
   "description": "Asset-prep toolkit with Pixel Fix and Audio Convert, as an exe and a CLI for agents.",
   "tags": ["public", "asset-pipeline", "desktop", "cli"],
-  "notes": "Merges the old pixel-fix and audio-normalize tools."
+  "notes": "Merges the old pixel-fix and audio-normalize tools.",
+  "tracks": [
+    {
+      "name": "Native app",
+      "description": "The window rebuilt in Rust on Rune with iro-ui, in place of Tauri and React.",
+      "milestones": [
+        { "name": "N1 Window", "done": true, "description": "Title bar, menus, tray, settings, opening and closing." },
+        { "name": "N2 Tools", "done": true, "description": "Files, thumbnails, options, runs, results and ffmpeg." },
+        { "name": "N3 Test tools", "done": true, "description": "Scenes, a smoke test and one check command." },
+        { "name": "N4 Installer and updates", "done": false, "description": "A wizard, and releases the app checks." },
+        { "name": "N5 Move finished", "done": false, "description": "Old files put away, documents up to date." },
+        { "name": "N6 Improve", "done": false, "description": "Bugs, speed, memory and size, measured before and after." }
+      ]
+    }
+  ]
 }

@@ -145,14 +145,16 @@ fn main() -> ExitCode {
                 options.target_peak = target;
                 options.target_rms = target;
             }
-            let summary = audio::run(&paths, &options, &found.path, &cancel, |result, _, _| {
-                report::file(cli.json, result)
-            });
+            let summary =
+                audio::run(&paths, &options, &found.path, &cancel, |result, _, _| report::file(cli.json, result));
             report::summary(cli.json, "audio-convert", &summary)
         }
         Command::InstallFfmpeg { dir, no_path } => {
             let options = InstallOptions { dir: dir.unwrap_or_else(ffmpeg::install_dir), add_to_path: !no_path };
-            report::install(cli.json, ffmpeg::install(&options, |progress| report::install_progress(cli.json, &progress)))
+            report::install(
+                cli.json,
+                ffmpeg::install(&options, |progress| report::install_progress(cli.json, &progress)),
+            )
         }
     }
 }

@@ -52,11 +52,7 @@ pub fn run(ffmpeg_path: &Path, input: &Path) -> Result<Probe> {
 
 /// Parses ffmpeg's stderr. The first audio stream line is the input's; later ones describe outputs.
 pub fn parse(stderr: &str) -> Probe {
-    let mut probe = Probe {
-        mean_volume: level(&MEAN, stderr),
-        max_volume: level(&MAX, stderr),
-        ..Probe::default()
-    };
+    let mut probe = Probe { mean_volume: level(&MEAN, stderr), max_volume: level(&MAX, stderr), ..Probe::default() };
     let Some(stream) = STREAM.captures(stderr).map(|c| c[1].to_string()) else { return probe };
 
     let parts: Vec<&str> = stream.split(", ").map(str::trim).collect();
@@ -68,7 +64,8 @@ pub fn parse(stderr: &str) -> Probe {
         probe.channels = parts.get(hz + 1).and_then(|layout| channel_count(layout));
         if let Some(format) = parts.get(hz + 2) {
             probe.sample_fmt = format.split_whitespace().next().unwrap_or_default().to_string();
-            probe.bit_depth = BITS.captures(format).and_then(|c| c[1].parse().ok()).or_else(|| depth_of(&probe.sample_fmt));
+            probe.bit_depth =
+                BITS.captures(format).and_then(|c| c[1].parse().ok()).or_else(|| depth_of(&probe.sample_fmt));
         }
     }
     probe
@@ -128,7 +125,8 @@ mod tests {
 [Parsed_volumedetect_0 @ 000001949c69b3c0] mean_volume: -36.5 dB
 [Parsed_volumedetect_0 @ 000001949c69b3c0] max_volume: -33.5 dB";
 
-    const M4A: &str = "  Stream #0:0[0x1](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, mono, fltp, 96 kb/s (default)
+    const M4A: &str =
+        "  Stream #0:0[0x1](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, mono, fltp, 96 kb/s (default)
 [Parsed_volumedetect_0 @ 0] max_volume: -0.0 dB";
 
     #[test]

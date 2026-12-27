@@ -18,7 +18,8 @@ pub fn nearest_sites(sites: &[bool], width: usize, height: usize) -> Vec<Option<
 
     let mut result = vec![None; width * height];
     for x in 0..width {
-        let rows: Vec<i32> = (0..height).filter(|&y| row_distance[y * width + x].is_finite()).map(|y| y as i32).collect();
+        let rows: Vec<i32> =
+            (0..height).filter(|&y| row_distance[y * width + x].is_finite()).map(|y| y as i32).collect();
         let costs: Vec<f64> = rows.iter().map(|&y| row_distance[y as usize * width + x]).collect();
         let (_, nearest_y) = edt_1d(height, &rows, Some(&costs));
         for (y, &source_y) in nearest_y.iter().enumerate() {

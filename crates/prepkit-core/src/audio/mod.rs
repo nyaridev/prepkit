@@ -19,6 +19,9 @@ pub use probe::{parse as parse_probe, Probe};
 
 pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "ogg", "mp3", "flac", "aac", "m4a", "wma", "aiff", "aif", "opus"];
 
+/// The formats a file can be converted to.
+pub const FORMATS: &[&str] = &["ogg", "mp3", "wav", "flac", "m4a", "aac", "opus", "aiff", "wma"];
+
 /// The folder (next to each input) that outputs go into.
 pub const OUTPUT_DIR: &str = "normalized";
 
@@ -37,7 +40,7 @@ pub enum Mode {
     Rms,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AudioOptions {
     pub normalize: bool,
@@ -74,7 +77,13 @@ pub fn discover(paths: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 /// Processes every audio file under `paths` with the ffmpeg at `ffmpeg_path`, reporting each file as it finishes.
-pub fn run<P>(paths: &[PathBuf], options: &AudioOptions, ffmpeg_path: &Path, cancel: &AtomicBool, on_result: P) -> Summary
+pub fn run<P>(
+    paths: &[PathBuf],
+    options: &AudioOptions,
+    ffmpeg_path: &Path,
+    cancel: &AtomicBool,
+    on_result: P,
+) -> Summary
 where
     P: Fn(&FileResult, usize, usize) + Sync,
 {

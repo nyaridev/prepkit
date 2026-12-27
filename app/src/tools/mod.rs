@@ -1,0 +1,290 @@
+//! Tools: Pixel Fix and Audio Convert, each on a page of its own: the files at the left, its options and its run at the
+//! right.
+
+mod audio;
+pub mod bench;
+pub mod ffmpeg;
+pub mod files;
+mod list;
+pub mod menu;
+mod options;
+mod pixel_fix;
+mod progress;
+pub mod run;
+pub mod thumbs;
+
+// ── Imports ───────────────────────────────
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use iro_ui::icons;
+use iro_ui::rune::{El, FileDialogFilesResult, FileDialogOptions, Icon, ScrollSpec, Tx, col, row};
+use iro_ui::style::Look;
+use prepkit_core::audio::AUDIO_EXTENSIONS;
+use prepkit_core::pixel_fix::{IMAGE_EXTENSIONS, PixelFixOptions};
+
+use crate::app::App;
+use crate::settings::Settings;
+use crate::shell::leaving;
+use crate::theme::px;
+use bench::Bench;
+
+// ── Types ─────────────────────────────────
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Tool {
+    #[default]
+    PixelFix,
+    AudioConvert,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 2] = [Tool::PixelFix, Tool::AudioConvert];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::PixelFix => "Pixel Fix",
+            Tool::AudioConvert => "Audio Convert",
+        }
+    }
+
+    pub fn icon(self) -> &'static Icon {
+        match self {
+            Tool::PixelFix => &icons::IMAGE,
+            Tool::AudioConvert => &icons::AUDIO_BARS,
+        }
+    }
+
+    /// What it works on, over its list and in the file dialog.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Tool::PixelFix => "Images",
+            Tool::AudioConvert => "Audio",
+        }
+    }
+
+    pub fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Tool::PixelFix => IMAGE_EXTENSIONS,
+            Tool::AudioConvert => AUDIO_EXTENSIONS,
+        }
+    }
+}
+
+/// Everything the tools show.
+pub struct State {
+    benches: [Bench; 2],
+    pub ffmpeg: ffmpeg::State,
+    pub thumbs: thumbs::Thumbs,
+    /// What was right-clicked in the list, and where.
+    pub menu: Option<(menu::Target, (f32, f32))>,
+    pub fields: options::Fields,
+    /// The options the images were last listed with.
+    listed_with: PixelFixOptions,
+}
+
+impl State {
+    pub fn new(settings: &Settings) -> State {
+        State {
+            benches: Default::default(),
+            ffmpeg: ffmpeg::State::default(),
+            thumbs: thumbs::Thumbs::default(),
+            menu: None,
+            fields: options::Fields::new(settings),
+            listed_with: settings.pixel_fix.clone(),
+        }
+    }
+
+    pub fn bench(&self, tool: Tool) -> &Bench {
+        &self.benches[tool as usize]
+    }
+
+    pub fn bench_mut(&mut self, tool: Tool) -> &mut Bench {
+        &mut self.benches[tool as usize]
+    }
+
+    /// A sentence on what's at work, when something is.
+    pub fn running(&self) -> Option<String> {
+        let working = Tool::ALL.into_iter().find(|tool| self.bench(*tool).run.is_running());
+        if let Some(tool) = working {
+            let run = &self.bench(tool).run;
+            return Some(format!("{} has done {} of {}.", tool.name(), run.done(), counted(run.total, tool)));
+        }
+        self.ffmpeg.is_installing().then(|| "ffmpeg is being installed.".into())
+    }
+
+    /// Asks every running tool to stop after the files at hand.
+    pub fn stop(&mut self) {
+        self.benches.iter().for_each(|bench| bench.run.stop());
+        self.ffmpeg.give_up();
+    }
+}
+
+// ── Private helpers ───────────────────────
+/// "1 image", "12 files".
+fn counted(count: usize, tool: Tool) -> String {
+    let one = if tool == Tool::PixelFix { "image" } else { "file" };
+    format!("{count} {one}{}", if count == 1 { "" } else { "s" })
+}
+
+/// Reads the disk again for what `tool`'s files are.
+fn relist(s: &mut App, tool: Tool) {
+    let options = s.settings.pixel_fix.clone();
+    if tool == Tool::PixelFix {
+        s.tools.listed_with = options.clone();
+    }
+    let live = s.jobs.window().is_some();
+    let bench = s.tools.bench_mut(tool);
+    if bench.inputs.is_empty() || !live {
+        return;
+    }
+    bench.listing = true;
+    bench.round += 1;
+    let (round, inputs) = (bench.round, bench.inputs.clone());
+    s.jobs.run(
+        "list files",
+        move |_| files::list(tool, &inputs, &options),
+        move |s, groups, _| {
+            let bench = s.tools.bench_mut(tool);
+            if bench.round == round {
+                bench.listing = false;
+                bench.found(groups);
+            }
+        },
+    );
+}
+
+fn picked(s: &mut App, tool: Tool, answer: FileDialogFilesResult, tx: &mut Tx) {
+    match answer {
+        Ok(Some(paths)) => add(s, tool, paths),
+        Ok(None) => {}
+        Err(error) => s.fail("Couldn't open the file dialog", error.to_string(), tx),
+    }
+}
+
+// ── Public API ────────────────────────────
+/// Opens a tool.
+pub fn show(s: &mut App, tool: Tool) {
+    s.in_settings = false;
+    s.settings.tool = tool;
+}
+
+/// Adds files and folders to a tool's list.
+pub fn add(s: &mut App, tool: Tool, paths: Vec<PathBuf>) {
+    let bench = s.tools.bench_mut(tool);
+    if bench.add(paths) {
+        // Those that were taken off are back at once; the disk is read for the rest.
+        bench.arrange();
+        relist(s, tool);
+    }
+}
+
+/// Files dropped anywhere on the window go to the open tool.
+pub fn drop(s: &mut App, paths: Vec<PathBuf>) {
+    let tool = s.settings.tool;
+    show(s, tool);
+    add(s, tool, paths);
+}
+
+/// Lets the user pick files for the open tool.
+pub fn pick_files(s: &mut App, tx: &mut Tx) {
+    let tool = s.settings.tool;
+    let options =
+        FileDialogOptions { title: format!("Add {}", tool.kind().to_lowercase()), ..FileDialogOptions::new() };
+    let options = options.filter(tool.kind(), tool.extensions());
+    tx.open_files(options, move |s: &mut App, answer, tx| picked(s, tool, answer, tx));
+}
+
+/// Lets the user pick folders for the open tool.
+pub fn pick_folders(s: &mut App, tx: &mut Tx) {
+    let tool = s.settings.tool;
+    let options = FileDialogOptions { title: "Add folders".into(), ..FileDialogOptions::new() };
+    tx.open_folders(options, move |s: &mut App, answer, tx| picked(s, tool, answer, tx));
+}
+
+/// Empties a tool's list, unless it's running.
+pub fn clear(s: &mut App, tool: Tool) {
+    let bench = s.tools.bench_mut(tool);
+    if !bench.run.is_running() {
+        bench.clear();
+        if tool == Tool::PixelFix {
+            s.tools.thumbs.clear();
+        }
+    }
+}
+
+/// Takes a file or a folder off a tool's list, unless it's running.
+pub fn remove(s: &mut App, tool: Tool, target: &menu::Target) {
+    let bench = s.tools.bench_mut(tool);
+    if bench.run.is_running() {
+        return;
+    }
+    match target {
+        menu::Target::File(path) => bench.remove_file(path),
+        menu::Target::Folder(root) => {
+            bench.remove_folder(root);
+            // Files that were in two added folders are still in the other one.
+            relist(s, tool);
+        }
+    }
+}
+
+/// Why `tool` can't start, in words for its button.
+pub fn blocked(s: &App, tool: Tool) -> Option<&'static str> {
+    if tool == Tool::AudioConvert {
+        if s.tools.ffmpeg.path().is_none() {
+            return Some("Audio needs ffmpeg first");
+        }
+        if !s.settings.audio.normalize && s.settings.audio.convert.is_none() {
+            return Some("Turn on Normalize or pick a format");
+        }
+    }
+    (s.tools.bench(tool).count == 0).then_some("Add files first")
+}
+
+/// Starts the open tool, if it can.
+pub fn start(s: &mut App) {
+    let tool = s.settings.tool;
+    if blocked(s, tool).is_none() {
+        run::start(s, tool);
+    }
+}
+
+/// Takes what was typed into the options, and lists the images again when they'd be others now.
+pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
+    options::poll(s);
+    let (now, before) = (&s.settings.pixel_fix, &s.tools.listed_with);
+    if now != before && !s.tools.bench(Tool::PixelFix).run.is_running() {
+        relist(s, Tool::PixelFix);
+    }
+    if s.settings.tool == Tool::AudioConvert {
+        ffmpeg::look(s);
+    }
+    leaving::poll(s, tx)
+}
+
+/// The page of `tool`.
+pub fn view(s: &App, look: &Rc<Look>, tool: Tool, layer: &mut Vec<El>) -> El {
+    let gap = px(&**look, "--iro-space-4");
+    let options = match tool {
+        Tool::PixelFix => pixel_fix::options(s, look),
+        Tool::AudioConvert => audio::options(s, look, layer),
+    };
+    // In a low window the options scroll, so the button that starts is always there.
+    let options = col().w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).key("options").child(options);
+    let unit = px(&**look, "--iro-space-6");
+    let side = col().w(unit * 10.25).shrink().min_w(unit * 8.75).h_full().gap(gap);
+    let side = side.child(options).child(progress::card(s, look, tool));
+    row()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .items_stretch()
+        .gap(gap)
+        .px(gap)
+        .pb(gap)
+        .child(list::panel(s, look, tool).grow(1.0).flex_basis(0.0).min_w(unit * 11.75))
+        .child(side)
+}
+
+#[cfg(test)]
+mod tests;
