@@ -34,8 +34,9 @@ version at start and every six hours, unless you turn that off too, and installs
 
 ## CLI
 
-`prepkit-cli.exe`, on the same page, needs no install. AI agents can run `prepkit.cmd` from this folder instead; it
-finds, builds or downloads the CLI ([AGENTS.md](AGENTS.md)).
+The installer puts `prepkit-cli.exe` next to the app, in `%LOCALAPPDATA%\Programs\PrepKit`. It's also on the same page
+on its own, and needs no install. AI agents can run `prepkit.cmd` from this folder instead; it finds, builds or downloads
+the CLI ([AGENTS.md](AGENTS.md)).
 
 ```bash
 prepkit-cli pixel-fix <path> --recursive --output folder

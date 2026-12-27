@@ -1,6 +1,6 @@
 @echo off
-rem Builds the release files into release\: PrepKit-<version>-setup.exe (the app's installer) and prepkit-cli.exe (the CLI,
-rem on its own). For a local try and for the release workflow, which signs the installer. Needs Rust and NSIS
+rem Builds the release files into release\: PrepKit-<version>-setup.exe (the app and the CLI) and prepkit-cli.exe (the
+rem CLI on its own). For a local try and for the release workflow, which signs the installer. Needs Rust and NSIS
 rem (nsis.sourceforge.io).
 setlocal
 cd /d "%~dp0"
@@ -21,6 +21,7 @@ popd
 if not exist release mkdir release
 copy /y target\release\prepkit-cli.exe release\prepkit-cli.exe >nul || goto :fail
 "%NSIS%" /V2 /INPUTCHARSET UTF8 "/DVERSION=%VERSION%" "/DPROGRAM=%CD%\app\target\release\prepkit.exe" ^
+  "/DCLI=%CD%\release\prepkit-cli.exe" ^
   "/DOUTPUT=%CD%\release\PrepKit-%VERSION%-setup.exe" app\build\installer.nsi || goto :fail
 
 echo.

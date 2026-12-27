@@ -1,7 +1,9 @@
-; The Windows installer: installs PrepKit for this user only and offers "Start PrepKit with Windows" on its first page. It
-; only hands that choice to the app, which saves it as its preference and owns the start entry (app/src/system/start.rs).
+; The Windows installer: installs PrepKit and its CLI for this user only and offers "Start PrepKit with Windows" on its
+; first page. It only hands that choice to the app, which saves it as its preference and owns the start entry
+; (app/src/system/start.rs).
 ;
-; Build it with `build.bat`, or:  makensis /DVERSION=1.0.0 /DPROGRAM=<prepkit.exe> /DOUTPUT=<setup.exe> installer.nsi
+; Build it with `build.bat`, or:
+;   makensis /DVERSION=1.0.0 /DPROGRAM=<prepkit.exe> /DCLI=<prepkit-cli.exe> /DOUTPUT=<setup.exe> installer.nsi
 ; For a try beside an installed copy, also: /DNAME="PrepKit Test" /DID=<id> /DENTRY=<id>, with a program built with
 ; PREPKIT_TEST_ID=<id>.
 ;
@@ -84,6 +86,16 @@ Var Start
   ${EndWhile}
 !macroend
 
+; Clears the CLI's place. A script may be using it, which can take minutes: Windows lets a running program be renamed, so
+; it finishes under another name, and the next install takes that file away.
+!macro ClearCli
+  Delete "$INSTDIR\prepkit-cli.old.exe"
+  Delete "$INSTDIR\prepkit-cli.exe"
+  ${If} ${FileExists} "$INSTDIR\prepkit-cli.exe"
+    Rename "$INSTDIR\prepkit-cli.exe" "$INSTDIR\prepkit-cli.old.exe"
+  ${EndIf}
+!macroend
+
 Function .onInit
   ClearErrors
   ${GetParameters} $0
@@ -117,6 +129,11 @@ Section
   !insertmacro WaitForQuit
   SetOutPath "$INSTDIR"
   File "/oname=${NAME}.exe" "${PROGRAM}"
+  !insertmacro ClearCli
+  ; Should its place still be taken, the older CLI stays, and the app is installed all the same.
+  SetOverwrite try
+  File "/oname=prepkit-cli.exe" "${CLI}"
+  SetOverwrite on
   WriteUninstaller "$INSTDIR\uninstall.exe"
   ; Only in the Start menu.
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${NAME}.exe"
@@ -152,6 +169,7 @@ SectionEnd
 Section Uninstall
   !insertmacro WaitForQuit
   Delete "$INSTDIR\${NAME}.exe"
+  !insertmacro ClearCli
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${NAME}.lnk"

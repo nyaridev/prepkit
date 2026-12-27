@@ -33,6 +33,7 @@ the installer. Run it before a release, and after a change to the part it covers
 
 - [ ] It installs without asking for an administrator. "Start PrepKit with Windows" is off, and the app's setting is what
       was ticked. After signing in again with it on, PrepKit is in the tray without a window.
+- [ ] `%LOCALAPPDATA%\Programs\PrepKit\prepkit-cli.exe --version` answers with the app's version.
 - [ ] Over a running copy it asks to quit that one first.
 - [ ] Uninstalled from Windows' settings, the app, its shortcut and its start entry are gone, and its settings stay.
 

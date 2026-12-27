@@ -13,6 +13,8 @@ Run the launcher in this folder from anywhere. It finds or builds the CLI, or do
 <prepkit folder>\prepkit.cmd audio-convert <audio file or folder> [--convert ogg] [--mode rms|peak] [--target -14] --json
 ```
 
+- **Without this folder,** an installed PrepKit has the same commands in
+  `%LOCALAPPDATA%\Programs\PrepKit\prepkit-cli.exe`.
 - **Pixel Fix overwrites images by default** (`--output replace`). Run it on exported, game-ready images (PNG with
   transparency), not on source files, or keep the originals with `--output folder` (writes `fixed/<name>`) or
   `--output prefix` (writes `fixed_<name>`). Animated images are skipped rather than overwritten, as only their first
