@@ -29,59 +29,75 @@ Run the launcher in this folder from anywhere. It finds or builds the CLI, or do
 ## What this is
 
 PrepKit is a Windows toolkit for preparing game assets. It's public (github.com/nyaridev/prepkit, MIT). One Rust core
-does the work; the desktop app (Tauri 2 + React) and the CLI are thin front ends over it. Decisions:
-`docs/adr/0001-architecture.md`.
+does the work; the desktop app (Rune with iro-ui) and the CLI are thin front ends over it. Why it's built this way:
+`docs/adr/`.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `crates/prepkit-core/` | All tool logic: `pixel_fix/` (fill + EDT), `audio/` (probe, export args, normalize), `ffmpeg/` (locate, install, user PATH), `batch.rs` (shared results, parallel runner, file discovery) |
-| `crates/prepkit-cli/` | `prepkit-cli` (clap): `main.rs` (commands), `report.rs` (output) |
-| `src-tauri/` | The app shell: `commands.rs` (tools + progress events), `files.rs` (expands inputs into file lists; opens listed images to the asset protocol for previews), `settings.rs` (settings JSON), `jobs.rs` (cancel flags), `tauri.conf.json` (borderless window), `capabilities/` |
-| `src/` | The UI: `app/` (App, TitleBar, Tabs, hooks), `features/<tool>/` (one folder per tab), `components/` (FilePanel, Thumb, RunPanel, controls), `lib/` (backend, settings, types), `styles/` (design tokens) |
-| `assets/brand/` | The Pip mark, favicon, app icon source, UI icons (`icons/`), README banners, `preview.html`; `propositions/` holds the explorations |
+| `crates/prepkit-core/` | All tool logic, one module per tool, with ffmpeg, thumbnails and the shared batch runner |
+| `crates/prepkit-cli/` | `prepkit-cli`: commands and their output |
+| `app/` | The window, a Cargo workspace of its own. In `src/`: `tools/` (the two pages), `settings_page/`, `shell/` (header, menus, dialogs, open and close effect), `system/` (tray, taskbar, start with Windows, window edge), `fake.rs` (made-up data) |
+| `app/build/` | Icons and the installer |
+| `scripts/` | The check, the smoke test and the release's signature |
+| `assets/brand/` | The Pip mark, favicon, app icon source, UI icons, README banners; `propositions/` holds the explorations |
 | `prepkit.cmd` | Launcher for scripts and agents |
-| `build.bat`, `start-dev.bat` | Release build / dev window |
 
 ## Commands
 
 | Command | What |
 |---|---|
-| `cargo test --workspace` | Rust tests |
-| `pnpm check` | `tsc` + Biome + Vitest |
-| `pnpm dev` | The UI alone in a browser at http://localhost:4390, with a mock backend (`?ffmpeg=missing` previews the download banner) |
-| `start-dev.bat` | The real app with hot reload |
-| `build.bat` | `release\PrepKit.exe` + `release\prepkit-cli.exe` |
+| `python -B scripts/check.py` | Format, lint and every test of both workspaces; must pass before a task is done |
+| `cargo run` in `app/` | The real app. It shares its settings with an installed PrepKit and only one runs at a time: quit that one first (`start-dev.bat` does), or add `-- --data-dir <folder>` |
+| `cargo build` in `app/`, then `python -B scripts/smoke.py` | Starts, uses, closes and restarts the real app on a hidden desktop. Run it after a change to `main.rs`, `system/`, how a run works or how the window opens and closes |
+| `cargo run -- --scene <name> --size 920x660 --settle --snap <file>.png` in `app/` | A picture of the window on made-up data; the names are in `src/fake.rs` |
+| `build.bat` | The installer and the CLI in `release\` |
+
+Run Cargo for the window from `app/`: its `rust-toolchain.toml` picks a newer Rust than the core needs. Windows opened by
+a test must not show on the user's screen: use pictures, or `smoke.py`'s hidden desktop. `docs/manual-check.md` covers
+what the tests can't.
 
 ## Rules
 
-1. **Logic lives in `prepkit-core`.** The app and the CLI only parse input, call the core and show results. Never
-   process files in the UI or in `src-tauri`.
-2. **The CLI's defaults equal the app's defaults** (`AudioOptions::default()`, `DEFAULT_SETTINGS` in
-   `src/lib/settings.ts`). The CLI never reads the app's saved settings.
-3. **Settings never contain folders or files.** The frontend owns the settings shape and repairs anything invalid in
-   `mergeSettings`.
-4. **Dark theme only:**
-   - deep ink surfaces with faint steel/silver/gold glows, grain and a vignette;
-   - a steel-grey accent (`#a9b4c8`) with dark text on it, muted gold ornaments;
-   - the brand mark is Pip (`assets/brand/`); the app icon and title-bar logo use the accent;
-   - Nunito Sans with a Cinzel title;
-   - a transparent window that draws its own rounded body.
-
-   Every color comes from `src/styles/tokens.css`. There's no settings screen; options sit in each tab's compact
-   options card.
-5. **The asset protocol scope stays empty in config.** Only `list_images` opens files to it, one by one, for previews.
-6. **ffmpeg is never bundled.** PrepKit uses the system ffmpeg, or installs it on the user's request.
-7. **Windows first.** Spawn ffmpeg through `ffmpeg::command()` (no console windows). Use `.bat` with CRLF.
-8. Keep files small and focused. Each tool gets its own core module, CLI subcommand and UI folder.
+1. **Logic lives in `prepkit-core`,** free of window code. The app and the CLI only parse input, call the core and show
+   results. Never read or write images, audio or folders' contents anywhere else.
+2. **The CLI's defaults equal the app's defaults:** both take the core's (`Default` of each tool's options). The CLI
+   never reads the app's saved settings, and its commands, options, `--json` shape and exit codes stay as they are:
+   other projects' scripts depend on them.
+3. **The two workspaces stay apart.** Nothing in `crates/` may depend on Rune or iro-ui, or `prepkit.cmd` would download
+   them on every new PC.
+4. **Nothing slow on the window's thread.** Disk, processes and network go through `Jobs` in `app.rs`, which made-up
+   windows don't have, so pictures and tests never touch the disk.
+5. **iro-ui's clean style, light and dark.** Every color and size comes from its tokens (`theme.rs`), every control from
+   its components. A part it lacks is drawn from its nodes, with a `shortcut:` comment that says what would replace it.
+   The brand mark is Pip (`assets/brand/`).
+6. **A running tool is never lost.** Whatever ends the app or replaces it asks or waits first (`shell/leaving.rs`,
+   `update.rs`).
+7. **Settings never contain folders or files.** `settings.rs` repairs anything missing or wrong, and still reads the
+   first version's file.
+8. **One long list per window.** This Rune draws wrongly with two virtual lists in one.
+9. **ffmpeg is never bundled.** PrepKit uses the system ffmpeg, or installs it on the user's request. Spawn it through
+   `ffmpeg::command()` (no console windows).
+10. **Rune's revision is the one iro-ui names.** Change both together in `app/Cargo.toml`, so there's one copy of it.
+11. Each tool gets its own core module, CLI subcommand and page.
 
 ## Adding a tool
 
 1. A module in `crates/prepkit-core/src/<tool>/` with an options struct (`Default` = the defaults), `discover`, and
    `run(paths, options, cancel, on_result) -> Summary` built on `batch::run_parallel`. Add tests.
 2. A subcommand in `crates/prepkit-cli/src/main.rs`.
-3. A command in `src-tauri/src/commands.rs` that emits `job-progress` with the tool's job id.
-4. A tab: `src/features/<tool>/<Tool>Tab.tsx`, its settings in `src/lib/settings.ts` (plus a test), an entry in
-   `src/app/Tabs.tsx`, and the job id in `src/lib/types.ts`.
-5. Document it in `README.md` (Tools, Command line) and in the first section of this file.
+3. In `app/src/tools/`: a `Tool` with its name, icon and files, an options card, and its call in `run.rs`. Its settings
+   go in `settings.rs` with a test, its scenes in `fake.rs`, its pick in `system/pick.rs`.
+4. Document it in `README.md` and in the first section of this file.
+
+## Releasing
+
+A `v*` tag builds a draft release with the installer, its signature and `prepkit-cli.exe`, which keeps that exact name:
+`prepkit.cmd` downloads it. Both `Cargo.toml` files carry the version. The first release needs the owner's key:
+
+1. The owner runs `node scripts/sign-release.mjs new-key <file outside this repo>`, keeps that file safe, and puts the
+   line it prints in `app/src/release.rs` in place of `None => None,`.
+2. The file's text becomes the repo's `SIGNING_KEY` secret on GitHub.
+
+Losing the key strands every installed copy. Agents never make, read or upload it.

@@ -1,6 +1,7 @@
 # ADR-0001: One Rust core behind a Tauri app and a CLI
 
-**Status:** Accepted
+**Status:** Accepted; its Tauri window, settings and shipping are replaced by
+[ADR-0002](0002-native-window-on-rune.md)
 **Date:** 2026-10-20
 **Deciders:** nyaridev
 

@@ -6,24 +6,36 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nyaridev/prepkit/releases/latest/download/PrepKit.exe"><b>Download</b></a> ·
+  <a href="https://github.com/nyaridev/prepkit/releases/latest"><b>Download</b></a> ·
   <a href="https://github.com/nyaridev/prepkit/releases">Releases</a> ·
   <a href="#cli">CLI</a> ·
   <a href="AGENTS.md">Agents</a> ·
   <a href="LICENSE">MIT</a>
 </p>
 
-Drop files or folders, press one button. Windows 10/11, ~13 MB, no installer.
+Drop files or folders, press one button. For Windows 10 and 11.
 
 - **Pixel Fix** fills transparent pixels with the nearest edge color, so sprites don't fringe when scaled. Overwrites
   by default, or writes to `fixed/` or `fixed_<name>`.
 - **Audio Convert** normalizes loudness (RMS −14 dBFS or a peak target) into `normalized/` and can convert the format.
   Needs [FFmpeg](https://ffmpeg.org), which PrepKit can download for you.
 
+For example, drop a folder with `coin.png` on Pixel Fix and press **Fix 1 image**. The see-through pixels around the coin
+take the color of its edge, and stay see-through.
+
+## Install
+
+Download `PrepKit-<version>-setup.exe` from the [latest release](https://github.com/nyaridev/prepkit/releases/latest) and
+run it. It installs for you only, without asking for an administrator. The installer isn't signed with a Windows
+certificate, so SmartScreen may warn: **More info**, then **Run anyway**.
+
+PrepKit stays in the tray when you close it, so it's quick to open again; Settings turns that off. It looks for a new
+version at start and every six hours, unless you turn that off too, and installs one only when you click.
+
 ## CLI
 
-`prepkit-cli.exe` is on the [Releases](https://github.com/nyaridev/prepkit/releases) page. AI agents can run
-`prepkit.cmd` from this folder instead; it finds, builds or downloads the CLI ([AGENTS.md](AGENTS.md)).
+`prepkit-cli.exe`, on the same page, needs no install. AI agents can run `prepkit.cmd` from this folder instead; it
+finds, builds or downloads the CLI ([AGENTS.md](AGENTS.md)).
 
 ```bash
 prepkit-cli pixel-fix <path> --recursive --output folder
@@ -35,7 +47,7 @@ prepkit-cli --help
 
 ## Build
 
-Node 22+, pnpm and Rust. `start-dev.bat` runs the app, `build.bat` builds `release\PrepKit.exe` and
-`release\prepkit-cli.exe`, and `cargo test --workspace` + `pnpm check` test it.
+Needs [Rust](https://rustup.rs). `start-dev.bat` runs the app. `build.bat` makes the installer and the CLI in `release\`,
+and also needs [NSIS](https://nsis.sourceforge.io). `python -B scripts/check.py` tests it all, with Python and Node 22.
 
 <sub>Audio by [FFmpeg](https://ffmpeg.org), run but not shipped.</sub>
