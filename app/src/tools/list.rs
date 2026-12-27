@@ -342,7 +342,7 @@ pub fn panel(s: &App, look: &Rc<Look>, tool: Tool) -> El {
     let body = if bench.inputs.is_empty() {
         invitation(s, l, tool)
     } else if bench.pieces.is_empty() {
-        let screen = if bench.listing || bench.show.is_none() {
+        let screen = if bench.show.is_none() {
             EmptyState::new("Reading…").build(l)
         } else {
             EmptyState::new("No files like that").icon(&icons::SEARCH).build(l)

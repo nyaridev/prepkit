@@ -34,6 +34,18 @@ fn a_file_goes_by_its_button_and_a_folder_with_all_its_files() {
 }
 
 #[test]
+fn adding_nothing_a_tool_can_use_says_so_and_leaves_the_list_empty() {
+    let mut rt = window(fake::app());
+    rt.update(|s, tx| {
+        add(s, Tool::PixelFix, vec!["D:/notes.txt".into()]);
+        listed(s, Tool::PixelFix, Vec::new(), tx);
+    });
+    rt.frame(0.1);
+    assert!(rt.state.tools.bench(Tool::PixelFix).inputs.is_empty());
+    assert!(rt.find("first").is_some(), "files can be dropped again");
+}
+
+#[test]
 fn nothing_leaves_the_list_while_its_running() {
     let mut rt = window(fake::running());
     let coin = target(&rt);
@@ -134,4 +146,49 @@ fn ten_thousand_images_build_only_the_rows_in_view() {
         let count = files.iter().filter(|file| built(file)).count();
         assert!(built(&files[0]) && count < 100, "{count} are built");
     }
+}
+
+/// Times frames without a window: `cargo test --release -- --ignored how_long --nocapture`. A 144 Hz screen shows one
+/// every 6.9 ms, and the graphics card's part comes on top.
+#[test]
+#[ignore = "a benchmark"]
+fn how_long_frames_take() {
+    let show = |what: &str, mut times: Vec<f64>| {
+        times.sort_by(f64::total_cmp);
+        let at = |share: f64| times[(times.len() as f64 * share) as usize] * 1e3;
+        println!("{what:28} median {:.2} ms, 99th in 100 {:.2} ms, longest {:.2} ms", at(0.5), at(0.99), at(0.9999));
+    };
+    let time = |rt: &mut Runtime<App>| {
+        let began = std::time::Instant::now();
+        rt.frame(1.0 / 144.0);
+        began.elapsed().as_secs_f64()
+    };
+    for (name, view) in [("list", FileView::List), ("grid", FileView::Grid)] {
+        let mut s = fake::many(10_000);
+        s.settings.view = view;
+        let mut rt = window(s);
+        rt.poll = Some(crate::app::poll);
+        (0..50).for_each(|_| _ = time(&mut rt));
+        let scrolled = (0..1500).map(|_| {
+            rt.wheel(300.0, 400.0, -60.0);
+            time(&mut rt)
+        });
+        show(&format!("scrolling the {name}"), scrolled.collect());
+        let resized = (0..600).map(|i| {
+            let step = if i < 300 { i } else { 600 - i } as f32;
+            rt.set_viewport((800.0 + step, 600.0 + step / 2.0), 1.0);
+            time(&mut rt)
+        });
+        show(&format!("resizing the {name}"), resized.collect());
+    }
+    let mut s = fake::many(10_000);
+    let files = s.tools.bench(Tool::PixelFix).files();
+    s.tools.bench_mut(Tool::PixelFix).run.begin(files.len());
+    let mut rt = window(s);
+    let running = files.chunks(20).map(|some| {
+        let results = some.iter().map(|path| FileResult::new(path, Status::Written, "Fixed")).collect();
+        rt.update(|s, _| s.tools.bench_mut(Tool::PixelFix).run.take(results));
+        time(&mut rt)
+    });
+    show("results of 10,000 images", running.collect());
 }

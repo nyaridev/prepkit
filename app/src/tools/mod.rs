@@ -17,9 +17,9 @@ pub mod thumbs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use iro_ui::icons;
 use iro_ui::rune::{El, FileDialogFilesResult, FileDialogOptions, Icon, ScrollSpec, Tx, col, row};
 use iro_ui::style::Look;
+use iro_ui::{Toast, ToastTone, icons};
 use prepkit_core::audio::AUDIO_EXTENSIONS;
 use prepkit_core::pixel_fix::{IMAGE_EXTENSIONS, PixelFixOptions};
 
@@ -143,14 +143,25 @@ fn relist(s: &mut App, tool: Tool) {
     s.jobs.run(
         "list files",
         move |_| files::list(tool, &inputs, &options),
-        move |s, groups, _| {
-            let bench = s.tools.bench_mut(tool);
-            if bench.round == round {
-                bench.listing = false;
-                bench.found(groups);
+        move |s, groups, tx| {
+            if s.tools.bench(tool).round == round {
+                listed(s, tool, groups, tx);
             }
         },
     );
+}
+
+/// Shows what a listing found; without a folder or a file the tool takes, the list is empty again and says why.
+fn listed(s: &mut App, tool: Tool, groups: Vec<files::Group>, tx: &mut Tx) {
+    let bench = s.tools.bench_mut(tool);
+    bench.listing = false;
+    if !groups.is_empty() {
+        return bench.found(groups);
+    }
+    bench.clear();
+    let kind = tool.kind().to_lowercase();
+    let toast = Toast::new(format!("No {kind} there")).description(tool.extensions().join(" · "));
+    s.toasts.show(toast.tone(ToastTone::Info), tx.clock());
 }
 
 fn picked(s: &mut App, tool: Tool, answer: FileDialogFilesResult, tx: &mut Tx) {

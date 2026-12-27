@@ -21,7 +21,7 @@ fn verb(tool: Tool) -> &'static str {
 /// How the run goes, in a few words.
 fn standing(run: &Run, tool: Tool) -> String {
     match run.ended {
-        None if run.is_stopping() => "Stopping after the files at hand…".into(),
+        None if run.is_stopping() => "Stopping…".into(),
         None => format!("{} of {}", run.done(), counted(run.total, tool)),
         Some(_) if run.total == 0 => "Nothing to do".into(),
         Some(End::Stopped) => format!("Stopped at {} of {}", run.done(), counted(run.total, tool)),
