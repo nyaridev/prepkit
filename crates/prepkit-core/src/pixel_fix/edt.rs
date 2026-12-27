@@ -1,93 +1,109 @@
-//! Exact Euclidean distance transform (Felzenszwalb & Huttenlocher) that also returns, for every pixel, which site
-//! is nearest. Rows first, then columns using the row distances as costs. Ported from pixel-fix's Python fallback.
+//! Exact Euclidean distance transform (Felzenszwalb & Huttenlocher) that says, for every pixel, which site is nearest.
+//! Each row's nearest site first, then columns with those distances as costs. Of sites equally near, the topmost row's
+//! wins, and in it the leftmost. Whole numbers throughout, and buffers shared by all columns: this is most of the time an
+//! image takes.
 
-const INF: f64 = f64::INFINITY;
+/// No site in this row.
+const NONE: u32 = u32::MAX;
+/// Columns read and written together, so a large image isn't crossed top to bottom for each one.
+const BLOCK: usize = 16;
 
-/// For every pixel, the index (`y * width + x`) of the nearest `true` pixel in `sites`, or `None` if there are none.
-pub fn nearest_sites(sites: &[bool], width: usize, height: usize) -> Vec<Option<usize>> {
-    let mut row_distance = vec![INF; width * height];
-    let mut row_nearest_x = vec![-1i32; width * height];
-
-    for y in 0..height {
-        let row = &sites[y * width..(y + 1) * width];
-        let positions: Vec<i32> = (0..width).filter(|&x| row[x]).map(|x| x as i32).collect();
-        let (distances, nearest) = edt_1d(width, &positions, None);
-        row_distance[y * width..(y + 1) * width].copy_from_slice(&distances);
-        row_nearest_x[y * width..(y + 1) * width].copy_from_slice(&nearest);
+/// For every pixel, the index (`y * width + x`) of the nearest site: a `sites` value other than 0. At least one has to
+/// be there.
+pub fn nearest_sites(sites: &[u8], width: usize, height: usize) -> Vec<u32> {
+    let mut nearest_x = vec![NONE; width * height];
+    let mut rows = Vec::new();
+    for (y, (row, nearest)) in sites.chunks_exact(width).zip(nearest_x.chunks_exact_mut(width)).enumerate() {
+        if nearest_in_row(row, nearest) {
+            rows.push(y);
+        }
     }
 
-    let mut result = vec![None; width * height];
-    for x in 0..width {
-        let rows: Vec<i32> =
-            (0..height).filter(|&y| row_distance[y * width + x].is_finite()).map(|y| y as i32).collect();
-        let costs: Vec<f64> = rows.iter().map(|&y| row_distance[y as usize * width + x]).collect();
-        let (_, nearest_y) = edt_1d(height, &rows, Some(&costs));
-        for (y, &source_y) in nearest_y.iter().enumerate() {
-            if source_y < 0 {
-                continue;
+    let mut result = vec![0u32; width * height];
+    let mut costs = vec![0i64; BLOCK * rows.len()];
+    let mut owners = vec![0u32; BLOCK * height];
+    let mut envelope = Vec::with_capacity(rows.len());
+    for left in (0..width).step_by(BLOCK) {
+        let columns = BLOCK.min(width - left);
+        for (i, y) in rows.iter().enumerate() {
+            let nearest = &nearest_x[y * width + left..][..columns];
+            for (column, x) in nearest.iter().enumerate() {
+                let distance = i64::from(*x) - (left + column) as i64;
+                costs[column * rows.len() + i] = distance * distance;
             }
-            let source_y = source_y as usize;
-            let source_x = row_nearest_x[source_y * width + x] as usize;
-            result[y * width + x] = Some(source_y * width + source_x);
+        }
+        for column in 0..columns {
+            let costs = &costs[column * rows.len()..][..rows.len()];
+            nearest_rows(&rows, costs, &mut envelope, &mut owners[column * height..][..height]);
+        }
+        for y in 0..height {
+            for (column, site) in result[y * width + left..][..columns].iter_mut().enumerate() {
+                let row = owners[column * height + y] as usize * width;
+                *site = row as u32 + nearest_x[row + left + column];
+            }
         }
     }
     result
 }
 
-/// 1-D squared distance transform over `length` positions with parabolas rooted at `sites` (sorted ascending), each
-/// raised by its cost. Returns the distance and the nearest site per position (`-1` when there are no sites).
-fn edt_1d(length: usize, sites: &[i32], costs: Option<&[f64]>) -> (Vec<f64>, Vec<i32>) {
-    if sites.is_empty() {
-        return (vec![INF; length], vec![-1; length]);
-    }
-    let cost = |index: usize| costs.map_or(0.0, |c| c[index]);
-
-    // The lower envelope: which parabolas are visible, and where each one starts.
-    let mut envelope = vec![0usize; sites.len()];
-    let mut boundaries = vec![0.0f64; sites.len() + 1];
-    let mut top = 0usize;
-    boundaries[0] = -INF;
-    boundaries[1] = INF;
-
-    for index in 1..sites.len() {
-        let mut start;
-        loop {
-            let previous = envelope[top];
-            start = intersection(sites[index], cost(index), sites[previous], cost(previous));
-            if start > boundaries[top] || top == 0 {
-                break;
-            }
-            top -= 1;
+/// The nearest site of each place in one row. Returns whether the row has any.
+fn nearest_in_row(row: &[u8], nearest: &mut [u32]) -> bool {
+    let mut last = NONE;
+    for (x, (site, nearest)) in row.iter().zip(nearest.iter_mut()).enumerate() {
+        if *site != 0 {
+            last = x as u32;
         }
-        top += 1;
-        envelope[top] = index;
-        boundaries[top] = start;
-        boundaries[top + 1] = INF;
+        *nearest = last;
     }
-
-    let mut distances = vec![0.0; length];
-    let mut nearest = vec![0i32; length];
-    let mut current = 0usize;
-    for position in 0..length {
-        while boundaries[current + 1] < position as f64 {
-            current += 1;
+    if last == NONE {
+        return false;
+    }
+    let mut next = NONE;
+    for (x, (site, nearest)) in row.iter().zip(nearest.iter_mut()).enumerate().rev() {
+        let x = x as u32;
+        if *site != 0 {
+            next = x;
         }
-        let index = envelope[current];
-        let delta = position as f64 - sites[index] as f64;
-        distances[position] = delta * delta + cost(index);
-        nearest[position] = sites[index];
+        if next != NONE && (*nearest == NONE || next - x < x - *nearest) {
+            *nearest = next;
+        }
     }
-    (distances, nearest)
+    true
 }
 
-/// Where the parabola at `site` starts to beat the one at `previous`.
-fn intersection(site: i32, site_cost: f64, previous: i32, previous_cost: f64) -> f64 {
-    let (s, p) = (site as f64, previous as f64);
-    let denominator = 2.0 * (s - p);
-    if denominator == 0.0 {
-        return if site_cost >= previous_cost { INF } else { -INF };
+/// A parabola of the lower envelope: its row, its height there, and where it starts to be the lowest, as a fraction.
+struct Parabola {
+    row: i64,
+    lift: i64,
+    from: (i64, i64),
+}
+
+/// For each place in one column, the row whose site is nearest: `rows` have sites, `costs` far to the side.
+fn nearest_rows(rows: &[usize], costs: &[i64], envelope: &mut Vec<Parabola>, owners: &mut [u32]) {
+    envelope.clear();
+    for (row, cost) in rows.iter().zip(costs) {
+        let row = *row as i64;
+        let lift = cost + row * row;
+        let from = loop {
+            let Some(previous) = envelope.last() else { break (0, 1) };
+            let from = (lift - previous.lift, 2 * (row - previous.row));
+            // Fractions with positive denominators, compared without dividing.
+            if envelope.len() == 1 || from.0 * previous.from.1 > previous.from.0 * from.1 {
+                break from;
+            }
+            envelope.pop();
+        };
+        envelope.push(Parabola { row, lift, from });
     }
-    ((site_cost + s * s) - (previous_cost + p * p)) / denominator
+
+    let height = owners.len() as i64;
+    let mut end = height;
+    for (i, parabola) in envelope.iter().enumerate().rev() {
+        // At its start it's only as near as the one before, which wins.
+        let start = if i == 0 { 0 } else { (parabola.from.0.div_euclid(parabola.from.1) + 1).clamp(0, end) };
+        owners[start as usize..end as usize].fill(parabola.row as u32);
+        end = start;
+    }
 }
 
 #[cfg(test)]
@@ -102,32 +118,26 @@ mod tests {
         *state
     }
 
-    fn squared_distance(a: usize, b: usize, width: usize) -> usize {
-        let (ax, ay, bx, by) = (a % width, a / width, b % width, b / width);
-        ax.abs_diff(bx).pow(2) + ay.abs_diff(by).pow(2)
-    }
-
     #[test]
     fn matches_brute_force_on_random_masks() {
         let mut state = 0x9E37_79B9_7F4A_7C15;
-        for _ in 0..200 {
-            let width = (next(&mut state) % 23 + 1) as usize;
-            let height = (next(&mut state) % 23 + 1) as usize;
+        for _ in 0..400 {
+            let width = (next(&mut state) % 40 + 1) as usize;
+            let height = (next(&mut state) % 40 + 1) as usize;
             let density = next(&mut state) % 30 + 1;
-            let sites: Vec<bool> = (0..width * height).map(|_| next(&mut state) % 100 < density).collect();
-            let site_indices: Vec<usize> = (0..sites.len()).filter(|&i| sites[i]).collect();
+            let mut sites: Vec<u8> = (0..width * height).map(|_| u8::from(next(&mut state) % 100 < density)).collect();
+            let certain = next(&mut state) as usize % sites.len();
+            sites[certain] = 1;
 
-            let nearest = nearest_sites(&sites, width, height);
-            for (pixel, found) in nearest.iter().enumerate() {
-                let best = site_indices.iter().map(|&s| squared_distance(pixel, s, width)).min();
-                match (found, best) {
-                    (Some(site), Some(best)) => {
-                        assert!(sites[*site], "nearest must be a site");
-                        assert_eq!(squared_distance(pixel, *site, width), best);
-                    }
-                    (None, None) => {}
-                    other => panic!("mismatch at {pixel}: {other:?}"),
-                }
+            // In reading order the first of the nearest is the one that wins.
+            let found: Vec<usize> = (0..sites.len()).filter(|i| sites[*i] != 0).collect();
+            for (pixel, site) in nearest_sites(&sites, width, height).into_iter().enumerate() {
+                let distance = |site: &usize| {
+                    let (x, y) = (pixel % width, pixel / width);
+                    x.abs_diff(site % width).pow(2) + y.abs_diff(site / width).pow(2)
+                };
+                let best = found.iter().min_by_key(|site| distance(site)).unwrap();
+                assert_eq!(site as usize, *best, "pixel {pixel} of {width} × {height}");
             }
         }
     }

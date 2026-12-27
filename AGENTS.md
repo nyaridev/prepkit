@@ -15,10 +15,12 @@ Run the launcher in this folder from anywhere. It finds or builds the CLI, or do
 
 - **Pixel Fix overwrites images by default** (`--output replace`). Run it on exported, game-ready images (PNG with
   transparency), not on source files, or keep the originals with `--output folder` (writes `fixed/<name>`) or
-  `--output prefix` (writes `fixed_<name>`).
+  `--output prefix` (writes `fixed_<name>`). Animated images are skipped rather than overwritten, as only their first
+  frame can be fixed.
 - **Audio Convert never touches the originals.** It normalizes to RMS −14 dBFS by default (peaks capped at −1).
   Outputs go to a `normalized/` folder next to each input, named `<name>_n.<ext>`. Existing outputs are skipped unless
-  you pass `--overwrite`. (`audio-normalize` still works as an old name.)
+  you pass `--overwrite`. When two files would get the same output name, the first is written and the other fails.
+  (`audio-normalize` still works as an old name.)
 - **Results:** `--json` prints one object, `{ tool, ok, summary: { total, written, skipped, failed, results[] } }`,
   where each result has `path`, `output`, `status`, `message`. The exit code is `1` if anything failed or nothing
   matched.

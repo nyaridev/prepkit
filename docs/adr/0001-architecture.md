@@ -86,7 +86,7 @@ missing case one click, and installing it on PATH means other tools benefit too.
 - **Harder:** building from source needs Rust, Node and pnpm. Audio needs ffmpeg at run time.
 - **To revisit:**
   - the agent path depends on a GitHub release existing (otherwise it needs Rust installed);
-  - animated GIF/APNG keep only their first frame, as before;
+  - only an animation's first frame can be fixed, so in place it's left as it is;
   - lossy re-encodes drift peaks by about ±0.5 dB, as the old tool did.
 
 ## Action items

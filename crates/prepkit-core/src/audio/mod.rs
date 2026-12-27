@@ -4,6 +4,7 @@
 mod export_args;
 mod probe;
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -28,7 +29,7 @@ pub const OUTPUT_DIR: &str = "normalized";
 /// Peaks never go above this in RMS mode.
 const RMS_PEAK_CEILING: f64 = -1.0;
 
-/// At or below this mean level a file counts as silent and isn't amplified.
+/// At or below this level a file counts as silent and isn't amplified.
 const SILENCE_DB: f64 = -90.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,7 +89,21 @@ where
     P: Fn(&FileResult, usize, usize) + Sync,
 {
     let files = discover(paths);
-    batch::run_parallel(files, cancel, |path| process_file(path, options, ffmpeg_path), on_result)
+    // Two files may ask for the same output, as `jump.wav` and `jump.flac` do when both become .ogg: the first gets it.
+    let mut taken: HashMap<PathBuf, &Path> = HashMap::new();
+    for file in &files {
+        taken.entry(batch::same_name(&output_path(file, options))).or_insert(file);
+    }
+    let work = |path: &Path| {
+        let first = taken[&batch::same_name(&output_path(path, options))];
+        if first == path {
+            return process_file(path, options, ffmpeg_path, cancel);
+        }
+        let first = first.file_name().unwrap_or_default().to_string_lossy();
+        let message = format!("Not written: {first} has the same output name");
+        Some(FileResult::new(path, Status::Failed, message).with_output(output_path(path, options)))
+    };
+    batch::run_parallel(files.clone(), cancel, work, on_result)
 }
 
 /// Where `input`'s output goes: `<dir>/normalized/<stem><suffix>.<ext>`.
@@ -107,7 +122,7 @@ pub fn gain_db(probe: &Probe, options: &AudioOptions) -> Option<f64> {
     if !options.normalize {
         return None;
     }
-    let peak = probe.max_volume?;
+    let peak = probe.max_volume.filter(|peak| *peak > SILENCE_DB)?;
     match options.mode {
         Mode::Peak => Some(options.target_peak - peak),
         Mode::Rms => {
@@ -121,23 +136,45 @@ pub fn gain_db(probe: &Probe, options: &AudioOptions) -> Option<f64> {
     }
 }
 
-/// Normalizes (and converts) one file.
-pub fn process_file(input: &Path, options: &AudioOptions, ffmpeg_path: &Path) -> FileResult {
+/// Normalizes (and converts) one file. `None` when `cancel` ended it, which leaves nothing behind.
+pub fn process_file(
+    input: &Path,
+    options: &AudioOptions,
+    ffmpeg_path: &Path,
+    cancel: &AtomicBool,
+) -> Option<FileResult> {
     let output = output_path(input, options);
     let exists = fs::metadata(&output).is_ok_and(|meta| meta.len() > 0);
     if exists && !options.overwrite {
-        return FileResult::new(input, Status::Skipped, "Output already exists").with_output(output);
+        return Some(FileResult::new(input, Status::Skipped, "Output already exists").with_output(output));
     }
-    match encode(input, &output, options, ffmpeg_path) {
-        Ok(Some(gain)) => FileResult::new(input, Status::Written, format!("{gain:+.1} dB")).with_output(output),
-        Ok(None) => FileResult::new(input, Status::Written, "Copied without gain").with_output(output),
-        Err(error) => FileResult::new(input, Status::Failed, format!("{error:#}")).with_output(output),
-    }
+    let result = match encode(input, &output, options, ffmpeg_path, cancel) {
+        Ok(Encoded::With(gain)) => FileResult::new(input, Status::Written, format!("{gain:+.1} dB")),
+        Ok(Encoded::Plain) => FileResult::new(input, Status::Written, "Copied without gain"),
+        Ok(Encoded::Cancelled) => return None,
+        Err(error) => FileResult::new(input, Status::Failed, format!("{error:#}")),
+    };
+    Some(result.with_output(output))
 }
 
-/// Measures, then writes `output` through a `.part` file. Returns the gain that was applied.
-fn encode(input: &Path, output: &Path, options: &AudioOptions, ffmpeg_path: &Path) -> Result<Option<f64>> {
-    let probe = probe::run(ffmpeg_path, input)?;
+enum Encoded {
+    /// With this gain, in dB.
+    With(f64),
+    Plain,
+    Cancelled,
+}
+
+/// Measures, then writes `output` through a `.part` file.
+fn encode(
+    input: &Path,
+    output: &Path,
+    options: &AudioOptions,
+    ffmpeg_path: &Path,
+    cancel: &AtomicBool,
+) -> Result<Encoded> {
+    let Some(probe) = probe::run(ffmpeg_path, input, options.normalize, cancel)? else {
+        return Ok(Encoded::Cancelled);
+    };
     let gain = gain_db(&probe, options);
     let extension = output.extension().unwrap_or_default().to_string_lossy().to_string();
 
@@ -153,16 +190,18 @@ fn encode(input: &Path, output: &Path, options: &AudioOptions, ffmpeg_path: &Pat
     }
     command.args(export_args(&extension, &probe)).arg(&part);
 
-    let result = command.output().context("Couldn't run ffmpeg")?;
-    let written = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
-    if !result.status.success() || written == 0 {
+    let Some((status, said)) = ffmpeg::run(&mut command, cancel).context("Couldn't run ffmpeg")? else {
         let _ = fs::remove_file(&part);
-        let stderr = String::from_utf8_lossy(&result.stderr);
-        let reason = stderr.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no output");
+        return Ok(Encoded::Cancelled);
+    };
+    let written = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+    if !status.success() || written == 0 {
+        let _ = fs::remove_file(&part);
+        let reason = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no output");
         bail!("ffmpeg failed: {}", reason.trim());
     }
     fs::rename(&part, output).context("Couldn't move the output into place")?;
-    Ok(gain)
+    Ok(gain.map_or(Encoded::Plain, Encoded::With))
 }
 
 #[cfg(test)]
@@ -195,8 +234,25 @@ mod tests {
     fn silence_and_disabled_normalize_apply_no_gain() {
         let rms = AudioOptions { mode: Mode::Rms, ..AudioOptions::default() };
         assert_eq!(gain_db(&levels(-91.0, -91.0), &rms), None);
+        let peak = AudioOptions { mode: Mode::Peak, ..AudioOptions::default() };
+        for silence in [-91.0, f64::NEG_INFINITY] {
+            assert_eq!(gain_db(&levels(silence, silence), &peak), None);
+        }
         let off = AudioOptions { normalize: false, ..AudioOptions::default() };
         assert_eq!(gain_db(&levels(-30.0, -12.0), &off), None);
+    }
+
+    #[test]
+    fn two_files_with_one_output_name_dont_write_over_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["jump.flac", "Jump.wav"] {
+            fs::write(dir.path().join(name), "not audio").unwrap();
+        }
+        let options = AudioOptions { convert: Some("ogg".into()), ..AudioOptions::default() };
+        let nowhere = Path::new("no-ffmpeg-here");
+        let summary = run(&[dir.path().into()], &options, nowhere, &AtomicBool::new(false), |_, _, _| {});
+        let clash = |result: &&FileResult| result.message.starts_with("Not written: Jump.wav has the same output name");
+        assert_eq!((summary.total, summary.results.iter().filter(clash).count()), (2, 1), "{:?}", summary.results);
     }
 
     #[test]

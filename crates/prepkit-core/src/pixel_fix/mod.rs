@@ -2,21 +2,22 @@
 //! transparent. Filtering and scaling then blend toward the sprite's own colors instead of black or white fringes.
 //!
 //! Results replace the originals, go into a sub-folder, or sit next to them with a prefix (see [`Output`]).
-//! Animated GIF/APNG keep only their first frame.
+//! An animated image is never replaced, as only its first frame is fixed.
 
 mod edt;
 mod fill;
 mod output;
+mod picture;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, Result};
-use image::{DynamicImage, ImageFormat, ImageReader, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::batch::{self, FileResult, Status, Summary};
+use picture::Picture;
 
 pub use fill::fix_pixels;
 pub use output::{clean_name, target, Output};
@@ -65,7 +66,15 @@ where
     P: Fn(&FileResult, usize, usize) + Sync,
 {
     let files = discover(paths, options);
-    batch::run_parallel(files, cancel, |path| fix_file(path, options), on_result)
+    batch::run_parallel(files, cancel, |path| Some(fix_file(path, options)), on_result)
+}
+
+enum Fix {
+    Done,
+    /// The image is animated, and only its first frame was fixed.
+    FirstFrame,
+    /// No pixel needed filling.
+    Nothing,
 }
 
 /// Fixes one image and writes it where `options.output` says.
@@ -73,9 +82,13 @@ pub fn fix_file(path: &Path, options: &PixelFixOptions) -> FileResult {
     let target = output::target(path, options);
     let replacing = target == path;
     let result = match fix_image(path, &target, options.debug) {
-        Ok(true) => FileResult::new(path, Status::Written, "Fixed"),
-        Ok(false) if replacing => FileResult::new(path, Status::Skipped, "No transparent pixels to fix"),
-        Ok(false) => FileResult::new(path, Status::Written, "Copied (nothing to fix)"),
+        Ok(Fix::Done) => FileResult::new(path, Status::Written, "Fixed"),
+        Ok(Fix::FirstFrame) if replacing => {
+            FileResult::new(path, Status::Skipped, "Animated, so it's left as it is: only its first frame can be fixed")
+        }
+        Ok(Fix::FirstFrame) => FileResult::new(path, Status::Written, "Fixed its first frame"),
+        Ok(Fix::Nothing) if replacing => FileResult::new(path, Status::Skipped, "No transparent pixels to fix"),
+        Ok(Fix::Nothing) => FileResult::new(path, Status::Written, "Copied (nothing to fix)"),
         Err(error) => FileResult::new(path, Status::Failed, format!("{error:#}")),
     };
     if replacing {
@@ -85,44 +98,32 @@ pub fn fix_file(path: &Path, options: &PixelFixOptions) -> FileResult {
     }
 }
 
-/// Returns whether any pixel was filled. When nothing needs filling, a separate target gets a plain copy, so the
-/// output folder (or prefixed set) is always complete.
-fn fix_image(path: &Path, target: &Path, debug: bool) -> Result<bool> {
-    let reader = ImageReader::open(path)?.with_guessed_format()?;
-    let format = reader.format().context("Unknown image format")?;
-    let mut image = reader.decode().context("Couldn't read the image")?.to_rgba8();
-    let filled = fix_pixels(&mut image, debug);
-
-    if target != path {
+/// When nothing needs filling, a separate target gets a plain copy, so the output folder (or prefixed set) is always
+/// complete.
+fn fix_image(path: &Path, target: &Path, debug: bool) -> Result<Fix> {
+    let mut picture = Picture::read(path)?;
+    let filled = picture.fix(debug);
+    let replacing = target == path;
+    if !replacing {
         fs::create_dir_all(target.parent().context("The output has no folder")?)?;
-        if !filled {
+    }
+    if !filled {
+        if !replacing {
             fs::copy(path, target).context("Couldn't copy the image")?;
-            return Ok(false);
         }
-    } else if !filled {
-        return Ok(false);
+        return Ok(Fix::Nothing);
     }
-    save(target, image, format)?;
-    Ok(true)
-}
-
-/// Writes to a temporary file first and then moves it into place, so a failed write never leaves a broken image.
-fn save(path: &Path, image: RgbaImage, format: ImageFormat) -> Result<()> {
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(".prepkit-tmp");
-    let temp = PathBuf::from(temp);
-    let written = DynamicImage::ImageRgba8(image).save_with_format(&temp, format);
-    if let Err(error) = written {
-        let _ = fs::remove_file(&temp);
-        return Err(error).context("Couldn't write the image");
+    let animated = picture.is_animated();
+    if !(animated && replacing) {
+        picture.write(target)?;
     }
-    fs::rename(&temp, path).context("Couldn't move the image into place")
+    Ok(if animated { Fix::FirstFrame } else { Fix::Done })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::Rgba;
+    use image::{ImageBuffer, ImageEncoder, Rgba, RgbaImage};
 
     fn sprite(path: &Path) {
         let mut image = RgbaImage::from_pixel(8, 8, Rgba([0, 0, 0, 0]));
@@ -187,5 +188,41 @@ mod tests {
         let prefix = PixelFixOptions { output: Output::Prefix, ..PixelFixOptions::default() };
         assert_eq!(fix_file(&path, &prefix).status, Status::Written);
         assert!(dir.path().join("fixed_opaque.png").is_file());
+    }
+
+    #[test]
+    fn sixteen_bits_and_the_color_profile_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deep.png");
+        let mut deep: ImageBuffer<Rgba<u16>, Vec<u16>> = ImageBuffer::from_pixel(4, 4, Rgba([0, 0, 0, 0]));
+        deep.put_pixel(1, 1, Rgba([0x1234, 0x5678, 0x9abc, 0xffff]));
+        let mut encoder = image::codecs::png::PngEncoder::new(fs::File::create(&path).unwrap());
+        encoder.set_icc_profile(b"a profile".to_vec()).unwrap();
+        image::DynamicImage::ImageRgba16(deep).write_with_encoder(encoder).unwrap();
+
+        assert_eq!(fix_file(&path, &PixelFixOptions::default()).status, Status::Written);
+        let mut decoder = image::ImageReader::open(&path).unwrap().into_decoder().unwrap();
+        assert_eq!(image::ImageDecoder::icc_profile(&mut decoder).unwrap().as_deref(), Some(b"a profile".as_slice()));
+        let image::DynamicImage::ImageRgba16(fixed) = image::DynamicImage::from_decoder(decoder).unwrap() else {
+            panic!("it lost its depth")
+        };
+        assert_eq!(fixed.get_pixel(3, 3), &Rgba([0x1234, 0x5678, 0x9abc, 0]));
+    }
+
+    #[test]
+    fn an_animation_is_never_replaced_by_its_first_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("moving.gif");
+        let mut frame = RgbaImage::from_pixel(4, 4, Rgba([0, 0, 0, 0]));
+        frame.put_pixel(1, 1, Rgba([200, 50, 25, 255]));
+        let frames = [image::Frame::new(frame.clone()), image::Frame::new(frame)];
+        image::codecs::gif::GifEncoder::new(fs::File::create(&path).unwrap()).encode_frames(frames).unwrap();
+        let original = fs::read(&path).unwrap();
+
+        assert_eq!(fix_file(&path, &PixelFixOptions::default()).status, Status::Skipped);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let prefix = PixelFixOptions { output: Output::Prefix, ..PixelFixOptions::default() };
+        let result = fix_file(&path, &prefix);
+        assert_eq!((result.status, result.message.as_str()), (Status::Written, "Fixed its first frame"));
     }
 }

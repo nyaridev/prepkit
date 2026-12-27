@@ -2,6 +2,7 @@
 //! ffmpeg prints both to stderr, so no ffprobe is needed.
 
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::LazyLock;
 
 use anyhow::{bail, Context, Result};
@@ -33,21 +34,20 @@ static CHANNELS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+) channels
 static MEAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"mean_volume: (-?[\d.]+|-?inf) dB").unwrap());
 static MAX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"max_volume: (-?[\d.]+|-?inf) dB").unwrap());
 
-/// Runs the measuring pass on `input`.
-pub fn run(ffmpeg_path: &Path, input: &Path) -> Result<Probe> {
-    let output = ffmpeg::command(ffmpeg_path)
-        .args(["-hide_banner", "-nostdin", "-i"])
-        .arg(input)
-        .args(["-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-"])
-        .output()
-        .context("Couldn't run ffmpeg")?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let probe = parse(&stderr);
-    if !output.status.success() || probe.max_volume.is_none() {
-        let reason = stderr.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no audio stream");
+/// Reads what `input` is and, with `levels`, how loud: that takes decoding all of it. `None` when it was cancelled.
+pub fn run(ffmpeg_path: &Path, input: &Path, levels: bool, cancel: &AtomicBool) -> Result<Option<Probe>> {
+    let mut command = ffmpeg::command(ffmpeg_path);
+    command.args(["-hide_banner", "-nostdin", "-i"]).arg(input).args(["-map", "0:a:0"]);
+    command.args(if levels { ["-af", "volumedetect"] } else { ["-t", "0"] }).args(["-f", "null", "-"]);
+    let Some((status, said)) = ffmpeg::run(&mut command, cancel).context("Couldn't run ffmpeg")? else {
+        return Ok(None);
+    };
+    let probe = parse(&said);
+    if !status.success() || (levels && probe.max_volume.is_none()) {
+        let reason = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no audio stream");
         bail!("Couldn't read the audio: {}", reason.trim());
     }
-    Ok(probe)
+    Ok(Some(probe))
 }
 
 /// Parses ffmpeg's stderr. The first audio stream line is the input's; later ones describe outputs.
