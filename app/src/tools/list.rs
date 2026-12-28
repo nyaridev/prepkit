@@ -20,8 +20,9 @@ use super::bench::{Bench, Piece};
 use super::files::{File, Group};
 use super::menu::{self, Target};
 use super::thumbs::Size as ThumbSize;
-use super::{Tool, clear, pick_files, pick_folders, remove};
+use super::{Tool, clear, fold, pick_files, pick_folders, remove};
 use crate::app::App;
+use crate::motion;
 use crate::settings::FileView;
 use crate::theme::{color, px, words};
 
@@ -53,17 +54,21 @@ struct Measures {
     tile: f32,
     /// A tile with its name under it.
     cell: f32,
+    /// Between two tiles.
     gap: f32,
     pad: f32,
+    /// Under each line of a grid, tiles or not. The list puts it around the line, so it folds away with a folder.
+    under: f32,
 }
 
 impl Measures {
-    fn new(look: &Look) -> Measures {
+    fn new(look: &Look, grid: bool) -> Measures {
         let (gap, pad) = (px(look, "--iro-space-2"), px(look, "--iro-space-2"));
         let tile = px(look, "--iro-space-6") * 3.0;
         let name = px(look, "--iro-text-xs") * px(look, "--iro-leading").max(1.5);
         let row = px(look, "--iro-control-lg");
-        Measures { row, thumb: px(look, "--iro-control-sm"), tile, cell: tile + name + gap, gap, pad }
+        let under = if grid { gap } else { 0.0 };
+        Measures { row, thumb: px(look, "--iro-control-sm"), tile, cell: tile + name + gap, gap, pad, under }
     }
 }
 
@@ -214,9 +219,9 @@ fn group_row(s: &App, look: &Look, m: Measures, tool: Tool, group: &Group, count
     let help = root.display().to_string();
     let line = line
         .icon(&icons::FOLDER)
-        .open(!bench.is_shut(group))
+        .open(bench.is_open(group))
         .actions([off])
-        .on_press(move |s: &mut App| s.tools.bench_mut(tool).fold(&root));
+        .on_press(move |s: &mut App| fold(s, tool, &root));
     let line = col().w_full().h(m.row).justify_center().child(line.build(look));
     menu::on(look, tool, target, tooltip(line, help)).focusable(false)
 }
@@ -227,45 +232,68 @@ fn empty_row(look: &Look, m: Measures, tool: Tool, listing: bool) -> El {
     row().w_full().h(m.row).items_center().pl(m.pad + m.thumb).child(line)
 }
 
+/// A folder's files on their way open or shut: their lines in one that eases to its height.
+fn folding_row(s: &App, look: &Look, m: Measures, tool: Tool, grid: bool, at: usize) -> Option<El> {
+    let bench = s.tools.bench(tool);
+    let group = bench.groups.get(at)?;
+    let folding = bench.folding(group)?;
+    folding.drawn.set(true);
+    let lines = folding.files.iter().map(|file| Piece::File(at, *file));
+    let lines = lines.chain(folding.files.is_empty().then_some(Piece::Empty(at)));
+    let lines = lines.map(|line| piece(s, look, m, tool, grid, line).key(piece_key(bench, grid, line)));
+    let inside = if grid { row().flex_wrap().gaps(0.0, m.gap) } else { col() };
+    let (open, motion) = (bench.is_open(group), motion::curve(look, "--iro-dur"));
+    let seen = if open { 1.0 } else { 0.0 };
+    let line = col().w_full().animated_height_auto(open, motion).opacity(seen).opacity_motion(motion);
+    Some(line.child(inside.w_full().children(lines)))
+}
+
 // ── The list ──────────────────────────────
 /// Tells the compiler that a list's `key` may borrow from the state.
 fn keyed<F: for<'a> Fn(&'a App, usize) -> Cow<'a, str>>(key: F) -> F {
     key
 }
 
-fn piece_key(bench: &Bench, piece: Piece) -> String {
+fn piece_key(bench: &Bench, grid: bool, piece: Piece) -> String {
     let root = |at: usize| bench.groups.get(at).and_then(|group| group.root.as_deref());
-    match piece {
+    let key = match piece {
         Piece::Group(at, _) => root(at).map_or("files".into(), menu::area),
         Piece::Empty(at) => format!("none-{at}"),
+        Piece::Folding(at) => format!("folding-{at}"),
         Piece::File(at, file) => bench.file(at, file).map_or_else(String::new, |file| menu::area(&file.path)),
-    }
+    };
+    // A grid's line is around the item with the menu, which has the other key.
+    if grid { format!("under-{key}") } else { key }
 }
 
 fn piece(s: &App, look: &Look, m: Measures, tool: Tool, grid: bool, piece: Piece) -> El {
     let bench = s.tools.bench(tool);
-    match piece {
+    let line = match piece {
         Piece::Group(at, count) => bench.groups.get(at).map(|group| group_row(s, look, m, tool, group, count)),
         Piece::Empty(_) => Some(empty_row(look, m, tool, bench.listing)),
+        // Its files have their own room under them.
+        Piece::Folding(at) => return folding_row(s, look, m, tool, grid, at).unwrap_or_else(el),
         Piece::File(at, file) if grid => bench.file(at, file).map(|file| tile(s, look, m, file)),
         Piece::File(at, file) => bench.file(at, file).map(|file| file_row(s, look, m, tool, file)),
-    }
-    .unwrap_or_else(el)
+    };
+    let line = line.unwrap_or_else(el);
+    if grid { col().pb(m.under).child(line) } else { line }
 }
 
-fn items(s: &App, look: &Rc<Look>, tool: Tool) -> El {
+fn items(s: &App, look: &Rc<Look>, tool: Tool, grid: bool) -> El {
     let bench = s.tools.bench(tool);
-    let m = Measures::new(look);
-    let grid = tool == Tool::PixelFix && s.settings.view == FileView::Grid;
+    let m = Measures::new(look, grid);
+    s.tools.file.set(if grid { (m.tile + m.gap, m.cell + m.under) } else { (f32::INFINITY, m.row) });
+    s.tools.folds_in.set(motion::seconds(look, "--iro-dur"));
     let (pieces, look) = (bench.pieces.clone(), look.clone());
     let (count, keys) = (pieces.len(), pieces.clone());
-    let key = keyed(move |s, i| piece_key(s.tools.bench(tool), keys[i]).into());
+    let key = keyed(move |s, i| piece_key(s.tools.bench(tool), grid, keys[i]).into());
     let whole: Vec<usize> =
         pieces.iter().enumerate().filter(|(_, piece)| !matches!(piece, Piece::File(..))).map(|(i, _)| i).collect();
     let build = move |s: &App, i: usize| self::piece(s, &look, m, tool, grid, pieces[i]);
     let list = col().w_full().growth(GrowthSpec { spring: Spring::NONE, ..GrowthSpec::default() });
     let list = if grid {
-        let list = list.key("tiles").gap(m.gap).virtual_grid(count, (m.tile, m.cell), key, build);
+        let list = list.key("tiles").gaps(0.0, m.gap).virtual_grid(count, (m.tile, m.cell + m.under), key, build);
         list.virtual_grid_full_rows(whole)
     } else {
         list.key("rows").virtual_rows(count, m.row, key, build)
@@ -351,7 +379,15 @@ pub fn panel(s: &App, look: &Rc<Look>, tool: Tool) -> El {
     } else {
         // Each tool's own, so it's scrolled as it was left.
         let viewport = col().w_full().grow(1.0).flex_basis(0.0).min_h(0.0).scroll(ScrollSpec::default());
-        let inside = col().w_full().px(px(l, "--iro-space-2")).pb(px(l, "--iro-space-2")).child(items(s, look, tool));
+        let area = s.tools.area.clone();
+        let viewport = viewport.on_layout_any(move |[_, _, width, height], tx| {
+            area.set((width, height));
+            tx.live_only();
+        });
+        let grid = tool == Tool::PixelFix && s.settings.view == FileView::Grid;
+        // The last tiles bring the room under them along.
+        let under = if grid { 0.0 } else { px(l, "--iro-space-2") };
+        let inside = col().w_full().px(px(l, "--iro-space-2")).pb(under).child(items(s, look, tool, grid));
         viewport.key(format!("list-{}", tool.name())).child(inside)
     };
     let frame = Looks::of(l.computed(), Node::new(&["div", "iro-panel"]));

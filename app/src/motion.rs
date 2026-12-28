@@ -2,16 +2,25 @@
 //! Windows they change at once.
 
 // ── Imports ───────────────────────────────
-use iro_ui::paint::{anim, transition};
+use iro_ui::paint::{Looks, anim, transition};
 use iro_ui::rune::{Anim, El, Transition, col};
 use iro_ui::style::Look;
 
 use crate::theme::part;
 
+fn timed(look: &Look, token: &str) -> Looks {
+    let timing = format!("opacity var({token}) var(--iro-ease)");
+    part(look, "div", &[("transition", &timing)])
+}
+
 /// The look's own curve, as long as `token` says (`--iro-dur`).
 pub fn curve(look: &Look, token: &str) -> Anim {
-    let timing = format!("opacity var({token}) var(--iro-ease)");
-    anim(transition(&part(look, "div", &[("transition", &timing)]).rest, "opacity"))
+    anim(transition(&timed(look, token).rest, "opacity"))
+}
+
+/// How long that takes; nothing with motion reduced.
+pub fn seconds(look: &Look, token: &str) -> f32 {
+    transition(&timed(look, token).rest, "opacity").map_or(0.0, |(seconds, _)| seconds)
 }
 
 /// `inside` unfolding to its height while it fades in, and folding away once it's gone. Draw it with nothing inside too:

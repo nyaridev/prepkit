@@ -227,7 +227,7 @@ pub fn key(s: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let acted = s.act.take().map(|act| act(s, tx)).is_some();
     text_menu::poll(s, tx);
-    let worked = tools::poll(s, tx);
+    let worked = tools::poll(s, now, tx);
     preferences::poll(s, now, tx);
     update::poll(s, now, tx);
     let snapped = std::mem::replace(&mut s.snapped, s.own_frame && edge::snapped()) != s.snapped;

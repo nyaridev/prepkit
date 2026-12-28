@@ -9,7 +9,7 @@ use iro_ui::rune::{El, Tx, el};
 use iro_ui::style::Look;
 use iro_ui::{ContextMenu, MenuAction, MenuEntry, icons};
 
-use super::{Tool, remove};
+use super::{Tool, fold, remove};
 use crate::app::App;
 
 // ── Constants ─────────────────────────────
@@ -110,7 +110,7 @@ fn choose(s: &mut App, tool: Tool, target: Target, picked: &str) {
             let message = s.tools.bench(tool).run.result(&path).map(|result| result.message.clone());
             copy(s, message.unwrap_or_default());
         }
-        (FOLD | UNFOLD, _) => s.tools.bench_mut(tool).fold(&path),
+        (FOLD | UNFOLD, _) => fold(s, tool, &path),
         (REMOVE, _) => remove(s, tool, &target),
         _ => {}
     }

@@ -5,9 +5,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use iro_ui::rune::Tx;
 use prepkit_core::batch::Status;
 
 use super::files::{File, Group};
+use super::folding::{self, Folding, Pace, Step};
 use super::run::Run;
 
 // ── Types ─────────────────────────────────
@@ -21,6 +23,8 @@ pub struct Bench {
     removed: HashSet<PathBuf>,
     /// Folders folded shut.
     shut: HashSet<PathBuf>,
+    /// Those on their way open or shut.
+    folding: Vec<Folding>,
     /// The disk is being read; which time it is, so only the last answer counts.
     pub listing: bool,
     pub round: u64,
@@ -42,6 +46,8 @@ pub enum Piece {
     File(usize, usize),
     /// Under an open folder without files.
     Empty(usize),
+    /// In place of a folder's files while it opens or shuts.
+    Folding(usize),
 }
 
 // ── Public API ────────────────────────────
@@ -93,11 +99,34 @@ impl Bench {
         group.root.as_ref().is_some_and(|root| self.shut.contains(root))
     }
 
-    pub fn fold(&mut self, root: &Path) {
+    /// Opens an added folder, or shuts it.
+    pub fn fold(&mut self, root: &Path, pace: Pace) {
         if !self.shut.remove(root) {
             self.shut.insert(root.to_path_buf());
         }
-        self.arrange();
+        if folding::turn(&mut self.folding, root, pace) {
+            self.arrange();
+        }
+    }
+
+    /// Whether `group` is drawn open.
+    pub fn is_open(&self, group: &Group) -> bool {
+        let shut = self.is_shut(group);
+        self.folding(group).map_or(!shut, |folding| folding.is_open(shut))
+    }
+
+    /// How `group` is on its way open or shut, when it is.
+    pub fn folding(&self, group: &Group) -> Option<&Folding> {
+        self.folding.iter().find(|folding| folding.is_of(group.root.as_deref()))
+    }
+
+    /// Brings the folders on their way a step further; says whether the list changed.
+    pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let step = folding::step(&mut self.folding, now, tx);
+        if step == Step::Lines {
+            self.arrange();
+        }
+        step != Step::Nothing
     }
 
     pub fn file(&self, group: usize, file: usize) -> Option<&File> {
@@ -139,6 +168,11 @@ impl Bench {
                 continue;
             }
             pieces.push(Piece::Group(at, shown.len()));
+            if let Some(folding) = self.folding.iter_mut().find(|folding| folding.is_of(group.root.as_deref())) {
+                folding.files = shown.into_iter().take(folding.room()).collect();
+                pieces.push(Piece::Folding(at));
+                continue;
+            }
             if self.is_shut(group) {
                 continue;
             }
@@ -205,10 +239,10 @@ mod tests {
     #[test]
     fn folders_fold_and_an_outcome_narrows_the_list() {
         let mut bench = bench();
-        bench.fold(Path::new("D:/ui"));
+        bench.fold(Path::new("D:/ui"), Pace::default());
         assert_eq!(*bench.pieces, [Piece::Group(0, 2), Piece::Group(1, 1), Piece::File(1, 0)]);
         assert_eq!(bench.count, 3, "folded files still count");
-        bench.fold(Path::new("D:/ui"));
+        bench.fold(Path::new("D:/ui"), Pace::default());
         bench.run.begin(3);
         bench.run.take(vec![FileResult::new(Path::new("D:/ui/b.png"), Status::Failed, "")]);
         bench.show_only(Status::Failed);

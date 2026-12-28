@@ -141,6 +141,81 @@ fn an_outcome_narrows_the_list_to_its_files() {
     assert_eq!((bench.show, bench.pieces.len()), (Some(Status::Failed), 2));
 }
 
+/// Clicks the folder of sprites and draws half a second: where the line under it is in each frame.
+fn fold_sprites(rt: &mut Runtime<App>, below: &str) -> Vec<f32> {
+    let y = |rt: &Runtime<App>, path: &str| rt.find(&menu::area(path.as_ref())).map(|(_, y)| y);
+    let mut at = vec![y(rt, below).expect("the line under the folder")];
+    rt.click("group-sprites");
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+        at.extend(y(rt, below));
+    }
+    at
+}
+
+#[test]
+fn a_folder_eases_open_and_shut() {
+    for view in [FileView::List, FileView::Grid] {
+        let mut s = fake::images();
+        s.settings.view = view;
+        let mut rt = window(s);
+        rt.poll = Some(crate::app::poll);
+        rt.frame(0.1);
+        let shut = fold_sprites(&mut rt, "C:/path/to/game/fonts");
+        let open = fold_sprites(&mut rt, "C:/path/to/game/fonts");
+        let far = shut[0] - shut[30];
+        assert!(far > 100.0, "{view:?}: what's under the folder moves by {far}");
+        assert!((open[30] - shut[0]).abs() < 0.5, "{view:?}: it opens to {}, not {}", open[30], shut[0]);
+        for (what, at) in [("shut", &shut), ("open", &open)] {
+            let steps: Vec<f32> = at.windows(2).map(|two| (two[1] - two[0]) / far).collect();
+            assert!(steps.iter().all(|step| step.abs() < 0.4), "{view:?}: it jumps {what}: {at:?}");
+            let back = |step: &f32| if what == "shut" { *step > 0.001 } else { *step < -0.001 };
+            assert!(!steps.iter().any(back), "{view:?}: it turns back on its way {what}: {at:?}");
+        }
+    }
+}
+
+#[test]
+fn a_folder_of_thousands_turns_back_halfway() {
+    for view in [FileView::List, FileView::Grid] {
+        let mut s = fake::many(10_000);
+        s.settings.view = view;
+        let mut rt = window(s);
+        rt.poll = Some(crate::app::poll);
+        let high = |rt: &Runtime<App>| {
+            let line = ["folding-0", "under-folding-0"].into_iter().find_map(|key| rt.presented(key));
+            line.map(|([_, _, _, high], _)| high)
+        };
+        let draw = |rt: &mut Runtime<App>, frames| -> Vec<f32> {
+            let step = |_| {
+                rt.frame(1.0 / 240.0);
+                high(rt)
+            };
+            (0..frames).filter_map(step).collect()
+        };
+        // As a click does, without the moment one takes here.
+        let turn = |rt: &mut Runtime<App>| {
+            rt.update(|s, tx| {
+                fold(s, Tool::PixelFix, "C:/path/to/game/sprites".as_ref());
+                tx.animated();
+            });
+        };
+        draw(&mut rt, 5);
+        turn(&mut rt);
+        let mut at = draw(&mut rt, 24);
+        let (whole, least) = (at[0], at[at.len() - 1]);
+        assert!(whole < 2000.0, "{view:?}: only what fits moves, not {whole} points");
+        assert!(least < whole * 0.7, "{view:?}: it's on its way: {at:?}");
+        turn(&mut rt);
+        at.extend(draw(&mut rt, 160));
+        let jumps = at.windows(2).any(|two| (two[1] - two[0]).abs() > whole * 0.12);
+        assert!(!jumps, "{view:?}: it jumps: {at:?}");
+        assert!((at[at.len() - 1] - whole).abs() < 0.5, "{view:?}: it's open again: {at:?}");
+        assert_eq!(high(&rt), None, "{view:?}: the files' own lines are back");
+        assert_eq!(rt.state.tools.bench(Tool::PixelFix).pieces.len(), 10_001);
+    }
+}
+
 #[test]
 fn keys_reach_the_tools() {
     let mut rt = window(fake::images());

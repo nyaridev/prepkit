@@ -5,6 +5,7 @@ mod audio;
 pub mod bench;
 pub mod ffmpeg;
 pub mod files;
+mod folding;
 mod list;
 pub mod menu;
 mod options;
@@ -14,7 +15,8 @@ pub mod run;
 pub mod thumbs;
 
 // ── Imports ───────────────────────────────
-use std::path::PathBuf;
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use iro_ui::rune::{El, FileDialogFilesResult, FileDialogOptions, Icon, ScrollSpec, Tx, col, row};
@@ -28,6 +30,7 @@ use crate::settings::Settings;
 use crate::shell::leaving;
 use crate::theme::px;
 use bench::Bench;
+use folding::Pace;
 
 // ── Types ─────────────────────────────────
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -78,6 +81,11 @@ pub struct State {
     /// What was right-clicked in the list, and where.
     pub menu: Option<(menu::Target, (f32, f32))>,
     pub fields: options::Fields,
+    /// How wide and high the open list is, and one of its files.
+    area: Rc<Cell<(f32, f32)>>,
+    file: Cell<(f32, f32)>,
+    /// How many seconds a folder takes to open.
+    folds_in: Cell<f32>,
     /// The options the images were last listed with.
     listed_with: PixelFixOptions,
 }
@@ -90,6 +98,9 @@ impl State {
             thumbs: thumbs::Thumbs::default(),
             menu: None,
             fields: options::Fields::new(settings),
+            area: Rc::default(),
+            file: Cell::default(),
+            folds_in: Cell::default(),
             listed_with: settings.pixel_fix.clone(),
         }
     }
@@ -249,6 +260,14 @@ pub fn remove(s: &mut App, tool: Tool, target: &menu::Target) {
     }
 }
 
+/// Opens an added folder of a tool's list, or shuts it.
+pub fn fold(s: &mut App, tool: Tool, root: &Path) {
+    let ((width, height), file) = (s.tools.area.get(), s.tools.file.get());
+    let room = (width / file.0).ceil().max(1.0) * (height / file.1).ceil().max(1.0);
+    let pace = Pace { seconds: s.tools.folds_in.get(), room: room as usize };
+    s.tools.bench_mut(tool).fold(root, pace);
+}
+
 /// Why `tool` can't start, in words for its button.
 pub fn blocked(s: &App, tool: Tool) -> Option<&'static str> {
     if tool == Tool::AudioConvert {
@@ -270,17 +289,19 @@ pub fn start(s: &mut App) {
     }
 }
 
-/// Takes what was typed into the options, and lists the images again when they'd be others now.
-pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
+/// Takes what was typed into the options, lists the images again when they'd be others now, and moves folders that open
+/// or shut.
+pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     options::poll(s);
-    let (now, before) = (&s.settings.pixel_fix, &s.tools.listed_with);
-    if now != before && !s.tools.bench(Tool::PixelFix).run.is_running() {
+    let (options, before) = (&s.settings.pixel_fix, &s.tools.listed_with);
+    if options != before && !s.tools.bench(Tool::PixelFix).run.is_running() {
         relist(s, Tool::PixelFix);
     }
     if s.settings.tool == Tool::AudioConvert {
         ffmpeg::look(s);
     }
-    leaving::poll(s, tx)
+    let folded = s.tools.benches.iter_mut().fold(false, |any, bench| bench.poll(now, tx) | any);
+    leaving::poll(s, tx) | folded
 }
 
 /// The page of `tool`.
