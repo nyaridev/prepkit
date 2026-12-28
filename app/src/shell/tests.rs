@@ -73,6 +73,25 @@ fn a_resize_draws_the_view_again_only_under_something_open() {
 }
 
 #[test]
+fn a_long_resize_leaves_no_more_waits_than_a_short_one() {
+    let mut rt = window(fake::images());
+    (0..40).for_each(|_| _ = rt.frame(0.025));
+    for step in 0..30u8 {
+        rt.set_viewport((900.0 - f32::from(step), 700.0), 1.0);
+        rt.frame(0.003);
+    }
+    let mut waits = 0;
+    while let Some(due) = rt.wake_deadline() {
+        waits += 1;
+        assert!(waits <= 30);
+        // Just past it, as the clock rounds.
+        rt.frame((due - rt.clock()).max(0.0) + 1e-6);
+    }
+    // The last step's, and one for the layout that follows it.
+    assert!(waits <= 2, "{waits} waits");
+}
+
+#[test]
 fn a_change_in_settings_shows_at_once_and_is_saved_once_it_settled() {
     let mut rt = window(App { in_settings: true, ..fake::app() });
     rt.poll = Some(crate::app::poll);

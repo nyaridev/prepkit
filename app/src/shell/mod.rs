@@ -10,7 +10,7 @@ pub mod text_menu;
 // ── Imports ───────────────────────────────
 use std::time::Duration;
 
-use iro_ui::rune::{Cx, El, col, el, row};
+use iro_ui::rune::{Cx, El, WakeKey, col, el, row};
 use iro_ui::style::Look;
 use iro_ui::{BannerTone, Button, ProgressBar, Size, Toaster, Variant, WindowDrop};
 
@@ -21,6 +21,10 @@ use crate::app::App;
 use crate::theme::{self, color, plain, px, words};
 use crate::update::{Step, install_button};
 use crate::{motion, settings_page, tools};
+
+// ── Constants ─────────────────────────────
+/// The look at whether Windows snapped the window. One wait, moved on by each step of a resize.
+const SNAPPED: WakeKey = WakeKey::new(0);
 
 // ── Private helpers ───────────────────────
 /// The newer version, its download or its error, and what to do about it; nothing until one is out, or once put off.
@@ -101,7 +105,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         iro_ui::set_viewport(width, height);
         tx.live_only();
         // Windows says whether it snapped the window only once that's done.
-        tx.wake_after(Duration::from_millis(100));
+        tx.wake_after_key(SNAPPED, Duration::from_millis(100));
     });
     let rounded = s.own_frame && !s.snapped && !cx.is_maximized();
     let radius = if rounded { px(&*look, "--iro-radius-2xl") } else { 0.0 };
