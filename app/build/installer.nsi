@@ -135,7 +135,8 @@ Section
   File "/oname=prepkit-cli.exe" "${CLI}"
   SetOverwrite on
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  ; Only in the Start menu.
+  ; Only in the Start menu. It gets no app id, as Rune gives the window none on Windows: both go by the program's path, so
+  ; a pinned one and the running app are one taskbar button.
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${NAME}.exe"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "${NAME}"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
