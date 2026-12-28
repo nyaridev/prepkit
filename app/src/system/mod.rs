@@ -1,9 +1,10 @@
-//! System: the parts that reach outside the window: its edge, the tray icon and its menu, what the taskbar button's menu
-//! starts, and starting with Windows.
+//! System: the parts that reach outside the window: its edge, the tray icon and its menu, the taskbar button's picture
+//! and what its menu starts, and starting with Windows.
 
 pub mod edge;
 pub mod pick;
 pub mod start;
+pub mod taskbar_icon;
 pub mod tray;
 pub mod tray_menu;
 

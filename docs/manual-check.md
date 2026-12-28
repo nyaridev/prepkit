@@ -24,7 +24,8 @@ the installer. Run it before a release, and after a change to the part it covers
 
 ## Tray and taskbar
 
-- [ ] The tray icon is sharp and readable on a light and a dark taskbar. A click opens the window, a right click the menu.
+- [ ] The tray icon and the window's taskbar icon are sharp on a light and a dark taskbar, and change with it.
+- [ ] A click on the tray icon opens the window, a right click the menu.
 - [ ] A right click on the taskbar button offers the tools, Settings and Quit, and each works.
 - [ ] Quit during a run opens the window and asks. "Stop and quit" ends the app within moments, in the
       middle of a long recording too.

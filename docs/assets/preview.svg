@@ -45,9 +45,7 @@
     <rect x="40" y="30" width="1200" height="720" fill="url(#gt)"/>
 
     <!-- Title bar -->
-    <rect x="62" y="44" width="26" height="26" rx="6" fill="url(#accent)"/>
-    <path d="M71 64V50h6a4.5 4.5 0 0 1 0 9h-6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="82.5" cy="64" r="1.9" fill="#e6c27a"/>
+    <path transform="translate(62 44) scale(0.0508)" fill="#e9edf5" fill-rule="evenodd" d="M140.41 497.64C97.33 497.64 63.29 470.52 65.6 427.26L70.03 175.51C72.33 84.74 145.02 16.66 240.22 14.36H276.57C378.68 14.36 451.37 86.87 446.76 188.99C444.45 291.1 371.94 366.09 272.13 368.4H240.22C224.44 368.4 213.1 379.75 213.1 395.52L215.4 427.26C217.53 470.52 183.49 497.64 140.41 497.64ZM204.06 191.29A27.3 52.12 0 1 0 258.48 191.29A27.3 52.12 0 1 0 204.06 191.29ZM303.87 191.29A27.3 52.12 0 1 0 358.29 191.29A27.3 52.12 0 1 0 303.87 191.29Z"/>
     <text x="100" y="63" fill="#e9edf5" font-family="Cinzel, Georgia, serif" font-size="18" font-weight="700" letter-spacing="1" style="font-variant: small-caps">PrepKit</text>
     <text x="200" y="63" class="f">v0.1.0</text>
     <path d="M1124 57h12M1166 51h11v11h-11zM1206 51l11 11M1217 51l-11 11" stroke="#a1aabe" stroke-width="1.5" fill="none" stroke-linecap="round"/>

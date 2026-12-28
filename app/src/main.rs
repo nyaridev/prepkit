@@ -23,7 +23,7 @@ use app::{App, Jobs};
 use settings::Settings;
 use shell::curtain;
 use system::pick::{self, Pick};
-use system::{edge, start, tray, tray_menu};
+use system::{edge, start, taskbar_icon, tray, tray_menu};
 
 // ── Constants ─────────────────────────────
 const SIZE: (f32, f32) = (920.0, 660.0);
@@ -90,6 +90,7 @@ fn main() {
     let app = handle.clone();
     window
         .on_window(move |window: &rune::WindowHandle| {
+            taskbar_icon::attach(window);
             if own_frame {
                 let app = app.clone();
                 edge::attach(window, move || app.update(curtain::minimize));

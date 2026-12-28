@@ -18,7 +18,7 @@ pub const HEIGHT: f32 = 48.0;
 const QUIT: &str = "Quit PrepKit";
 
 /// Pip, the brand mark, drawn in the color it's given.
-static MARK: Icon = Icon::svg("pip", include_str!("../../../assets/brand/pip-favicon.svg"));
+static MARK: Icon = Icon::svg("pip", include_str!("../../../assets/brand/icon.svg"));
 
 /// The window buttons' drawings, which iro-ui's set doesn't have.
 macro_rules! glyph {

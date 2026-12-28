@@ -45,7 +45,7 @@ does the work; the desktop app (Rune with iro-ui) and the CLI are thin front end
 | `app/` | The window, a Cargo workspace of its own. In `src/`: `tools/` (the two pages), `settings_page/`, `shell/` (header, menus, dialogs, open and close effect), `system/` (tray, taskbar, start with Windows, window edge), `fake.rs` (made-up data) |
 | `app/build/` | Icons and the installer |
 | `scripts/` | The check, the smoke test and the release's signature |
-| `assets/brand/` | The Pip mark, favicon, app icon source, UI icons, README banners; `propositions/` holds the explorations |
+| `assets/brand/` | The Pip mark (`icon.svg`), UI icons, README banners; `propositions/` holds the explorations |
 | `prepkit.cmd` | Launcher for scripts and agents |
 
 ## Commands
@@ -75,7 +75,8 @@ what the tests can't.
    windows don't have, so pictures and tests never touch the disk.
 5. **iro-ui's clean style, light and dark.** Every color and size comes from its tokens (`theme.rs`), every control from
    its components. A part it lacks is drawn from its nodes, with a `shortcut:` comment that says what would replace it.
-   The brand mark is Pip (`assets/brand/`).
+   The brand mark is Pip (`assets/brand/`): black or white by the theme, on no background. Its files are built outside
+   this repo: replace them together, never redraw one here.
 6. **A running tool is never lost.** Whatever ends the app or replaces it asks or waits first (`shell/leaving.rs`,
    `update.rs`).
 7. **Settings never contain folders or files.** `settings.rs` repairs anything missing or wrong, and still reads the

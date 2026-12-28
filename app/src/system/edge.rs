@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 
 use iro_ui::rune::WindowHandle;
 
-use super::hwnd;
+use super::{hwnd, taskbar_icon};
 
 // ── Constants ─────────────────────────────
 /// What Windows draws around the window, by attribute, each set to nothing.
@@ -29,6 +29,7 @@ const STILL: u32 = 3;
 /// How far in from its edge the window is resized by, and how far along it a corner reaches, at 100%.
 const BAND: i32 = 5;
 const CORNER: i32 = 14;
+const WM_SETTINGCHANGE: u32 = 0x001A;
 const WM_NCCALCSIZE: u32 = 0x0083;
 const WM_NCHITTEST: u32 = 0x0084;
 const WM_GETDPISCALEDSIZE: u32 = 0x02E4;
@@ -127,6 +128,10 @@ unsafe extern "system" fn procedure(window: isize, message: u32, wparam: usize, 
         {
             minimize();
             return 0;
+        }
+        // The taskbar's theme may be what changed; the message still goes on to Rune.
+        if message == WM_SETTINGCHANGE {
+            taskbar_icon::show(window);
         }
         if IsZoomed(window) == 0 {
             let mut place = Rect::default();
