@@ -52,7 +52,7 @@ fn brand(look: &Look) -> El {
     row()
         .gap(px(look, "--iro-space-2"))
         .items_center()
-        .child(icon(&MARK, px(look, "--iro-space-5")).color(color(look, "--iro-fg")).a11y_hidden())
+        .child(icon(&MARK, px(look, "--iro-space-4")).color(color(look, "--iro-fg")).a11y_hidden())
         .child(text("PrepKit").font(font).color(color(look, "--iro-fg")))
         .key("brand")
 }
