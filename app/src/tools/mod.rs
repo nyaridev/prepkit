@@ -142,7 +142,7 @@ fn relist(s: &mut App, tool: Tool) {
     let (round, inputs) = (bench.round, bench.inputs.clone());
     s.jobs.run(
         "list files",
-        move |_| files::list(tool, &inputs, &options),
+        move |_| Ok(files::list(tool, &inputs, &options)),
         move |s, groups, tx| {
             if s.tools.bench(tool).round == round {
                 listed(s, tool, groups, tx);
@@ -152,9 +152,19 @@ fn relist(s: &mut App, tool: Tool) {
 }
 
 /// Shows what a listing found; without a folder or a file the tool takes, the list is empty again and says why.
-fn listed(s: &mut App, tool: Tool, groups: Vec<files::Group>, tx: &mut Tx) {
+fn listed(s: &mut App, tool: Tool, groups: Result<Vec<files::Group>, String>, tx: &mut Tx) {
     let bench = s.tools.bench_mut(tool);
     bench.listing = false;
+    let groups = match groups {
+        Ok(groups) => groups,
+        Err(error) => {
+            // What was listed before stays; without any, files can be dropped again.
+            if bench.groups.is_empty() {
+                bench.clear();
+            }
+            return s.fail("Couldn't read the files", error, tx);
+        }
+    };
     if !groups.is_empty() {
         return bench.found(groups);
     }

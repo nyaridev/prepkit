@@ -38,11 +38,31 @@ fn adding_nothing_a_tool_can_use_says_so_and_leaves_the_list_empty() {
     let mut rt = window(fake::app());
     rt.update(|s, tx| {
         add(s, Tool::PixelFix, vec!["D:/notes.txt".into()]);
-        listed(s, Tool::PixelFix, Vec::new(), tx);
+        listed(s, Tool::PixelFix, Ok(Vec::new()), tx);
     });
     rt.frame(0.1);
     assert!(rt.state.tools.bench(Tool::PixelFix).inputs.is_empty());
     assert!(rt.find("first").is_some(), "files can be dropped again");
+}
+
+#[test]
+fn a_crash_leaves_nothing_reading_or_running() {
+    let mut rt = window(fake::app());
+    rt.update(|s, tx| {
+        add(s, Tool::PixelFix, vec!["D:/sprites".into()]);
+        s.tools.bench_mut(Tool::PixelFix).listing = true;
+        listed(s, Tool::PixelFix, Err("It crashed.".into()), tx);
+    });
+    rt.frame(0.1);
+    assert!(!rt.state.tools.bench(Tool::PixelFix).listing);
+    assert!(rt.find("first").is_some(), "files can be dropped again");
+
+    let mut rt = window(fake::running());
+    rt.update(|s, tx| run::ended(s, Tool::PixelFix, Err("It crashed.".into()), tx));
+    rt.frame(0.1);
+    let bench = rt.state.tools.bench(Tool::PixelFix);
+    assert_eq!((rt.state.tools.running(), bench.run.ended), (None, Some(run::End::Stopped)));
+    assert_eq!((bench.run.done(), bench.count), (4, 10), "what it did stays");
 }
 
 #[test]

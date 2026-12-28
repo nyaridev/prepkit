@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use iro_ui::rune::{Pixels, task};
 use prepkit_core::preview;
 
-use crate::app::Jobs;
+use crate::app::{self, Jobs};
 
 // ── Constants ─────────────────────────────
 /// How many bytes of pictures are kept.
@@ -83,7 +83,8 @@ fn read(queue: &Mutex<Queue>, failed: &dyn Fn(PathBuf, Size)) {
             next
         };
         let Some((path, size, picture)) = next else { return };
-        match preview::thumbnail(&path, size.pixels()) {
+        let thumb = || preview::thumbnail(&path, size.pixels()).map_err(|error| error.to_string());
+        match app::to_its_end(thumb) {
             // The window draws it by itself: whoever shows this picture is told.
             Ok(thumb) => picture.set(thumb.width, thumb.height, thumb.rgba),
             Err(_) => failed(path, size),

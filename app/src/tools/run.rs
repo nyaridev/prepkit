@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use iro_ui::rune::{AppHandle, task};
+use iro_ui::rune::{AppHandle, Tx, task};
 use prepkit_core::batch::{FileResult, Status, Summary};
 use prepkit_core::{audio, pixel_fix};
 
@@ -124,6 +124,24 @@ fn deliver(window: &AppHandle<App>, tool: Tool, round: u64, inbox: &Arc<Inbox>) 
     }
 }
 
+/// The run is over, however it ended: the tool can be started again, and the app can close.
+pub(super) fn ended(s: &mut App, tool: Tool, summary: Result<Summary, String>, tx: &mut Tx) {
+    let bench = s.tools.bench_mut(tool);
+    let how = match &summary {
+        Ok(summary) => {
+            // Files that went away since they were listed aren't in it.
+            bench.run.total = summary.total;
+            if summary.cancelled { End::Stopped } else { End::Done }
+        }
+        Err(_) => End::Stopped,
+    };
+    bench.run.end(how);
+    bench.results_changed();
+    if let Err(error) = summary {
+        s.fail(format!("{} stopped", tool.name()), error, tx);
+    }
+}
+
 // ── Public API ────────────────────────────
 /// Starts `tool` on its listed files with the options as they are now.
 pub fn start(s: &mut App, tool: Tool) {
@@ -144,7 +162,7 @@ pub fn start(s: &mut App, tool: Tool) {
     let (pixel, sound) = (s.settings.pixel_fix.clone(), s.settings.audio.clone());
     let (window, inbox) = (s.jobs.window(), Arc::new(Inbox::default()));
     let left = inbox.clone();
-    let work = move |_| -> Summary {
+    let work = move |_| {
         let on_result = |result: &FileResult, _: usize, _: usize| {
             inbox.results.lock().unwrap_or_else(PoisonError::into_inner).push(result.clone());
             if let Some(window) = &window
@@ -153,18 +171,15 @@ pub fn start(s: &mut App, tool: Tool) {
                 deliver(window, tool, round, &inbox);
             }
         };
-        match (tool, ffmpeg) {
+        Ok(match (tool, ffmpeg) {
             (Tool::AudioConvert, Some(ffmpeg)) => audio::run(&files, &sound, &ffmpeg, &cancel, on_result),
             _ => pixel_fix::run(&files, &pixel, &cancel, on_result),
-        }
+        })
     };
-    s.jobs.run(tool.name(), work, move |s, summary, _| {
-        let bench = s.tools.bench_mut(tool);
-        bench.run.take(std::mem::take(&mut *left.results.lock().unwrap_or_else(PoisonError::into_inner)));
-        // Files that went away since they were listed aren't in it.
-        bench.run.total = summary.total;
-        bench.run.end(if summary.cancelled { End::Stopped } else { End::Done });
-        bench.results_changed();
+    s.jobs.run(tool.name(), work, move |s, summary, tx| {
+        let results = std::mem::take(&mut *left.results.lock().unwrap_or_else(PoisonError::into_inner));
+        s.tools.bench_mut(tool).run.take(results);
+        ended(s, tool, summary, tx);
     });
 }
 

@@ -3,6 +3,7 @@
 
 // ── Imports ───────────────────────────────
 use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 
 use iro_ui::rune::{AppHandle, KeyEvent, LaunchArgs, Tx, task};
@@ -66,21 +67,28 @@ struct Live {
 }
 
 // ── Public API ────────────────────────────
+/// Runs `work`. One that crashes, on a file no reader expects, ends as an error like any other: Rune only ends its thread's
+/// task, and whoever waits for the answer would wait forever.
+pub fn to_its_end<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Err("An error in PrepKit stopped it.".into()))
+}
+
 impl Jobs {
     pub fn new(window: AppHandle<App>, dir: PathBuf) -> Jobs {
         Jobs(Some(Live { window, dir }))
     }
 
-    /// Runs `work` with the settings folder in the background, then `done` with its answer on the window's thread.
+    /// Runs `work` with the settings folder in the background, then `done` with its answer on the window's thread, also
+    /// when `work` crashed.
     pub fn run<T: Send + 'static>(
         &self,
         name: &'static str,
-        work: impl FnOnce(PathBuf) -> T + Send + 'static,
-        done: impl FnOnce(&mut App, T, &mut Tx) + Send + 'static,
+        work: impl FnOnce(PathBuf) -> Result<T, String> + Send + 'static,
+        done: impl FnOnce(&mut App, Result<T, String>, &mut Tx) + Send + 'static,
     ) {
         let Some(Live { window, dir }) = self.0.clone() else { return };
         let job = move || {
-            let answer = work(dir);
+            let answer = to_its_end(|| work(dir));
             window.update(move |s, tx| done(s, answer, tx));
         };
         if let Err(error) = task::spawn(name, job) {
@@ -119,7 +127,11 @@ impl App {
 
     /// What the app does once it runs: clears old downloads and settles whether it starts with Windows.
     pub fn start(&mut self, _: &mut Tx) {
-        self.jobs.run("clean up", |dir| release::clean(&update::folder(&dir)), |_, (), _| {});
+        let clean = |dir: PathBuf| {
+            release::clean(&update::folder(&dir));
+            Ok(())
+        };
+        self.jobs.run("clean up", clean, |_, _, _| {});
         let wanted = self.settings.preferences.start_with_system;
         self.jobs.run(
             "start entry",
@@ -130,10 +142,10 @@ impl App {
                 if choice.is_some() || wanted {
                     let _ = start::sync(choice.unwrap_or(wanted));
                 }
-                choice
+                Ok(choice)
             },
             |s, choice, _| {
-                if let Some(on) = choice {
+                if let Ok(Some(on)) = choice {
                     s.settings.preferences.start_with_system = on;
                 }
             },
@@ -221,4 +233,19 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let snapped = std::mem::replace(&mut s.snapped, s.own_frame && edge::snapped()) != s.snapped;
     let toasts = s.toasts.poll(now, tx);
     curtain::poll(s, now, tx) | acted | worked | snapped | toasts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crashed_job_still_answers() {
+        let (tell, told) = std::sync::mpsc::channel();
+        let work = || -> Result<(), String> { panic!("a file nobody can read") };
+        task::spawn("crash", move || tell.send(to_its_end(work)).unwrap()).unwrap();
+        let answer = told.recv_timeout(std::time::Duration::from_secs(5)).expect("the window hears of its end");
+        assert_eq!(answer, Err("An error in PrepKit stopped it.".into()));
+        assert_eq!(to_its_end(|| Ok(7)), Ok(7));
+    }
 }

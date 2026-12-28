@@ -54,9 +54,13 @@ fn search(s: &mut App) {
     s.tools.ffmpeg = State::Looking;
     s.jobs.run(
         "find ffmpeg",
-        |_| ffmpeg::locate(),
+        |_| Ok(ffmpeg::locate()),
         |s, found, _| {
-            s.tools.ffmpeg = found.map_or(State::Missing(None), State::Found);
+            s.tools.ffmpeg = match found {
+                Ok(Some(info)) => State::Found(info),
+                Ok(None) => State::Missing(None),
+                Err(error) => State::Missing(Some(error)),
+            };
         },
     );
 }
