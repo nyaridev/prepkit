@@ -4,7 +4,11 @@
 
 // ── Imports ───────────────────────────────
 use std::fs;
-use std::path::Path;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
 
 use prepkit_core::audio::{self, AudioOptions, Mode};
 use prepkit_core::pixel_fix::{Output, PixelFixOptions};
@@ -15,10 +19,19 @@ use crate::tools::Tool;
 // ── Constants ─────────────────────────────
 const FILE_NAME: &str = "settings.json";
 const TEMP_NAME: &str = "settings.json.tmp";
+/// Where a file that couldn't be read goes, so saving never destroys it.
+const BROKEN_NAME: &str = "settings.broken.json";
+/// How often a file that's there but can't be read is tried again, and how long after.
+const RETRIES: usize = 10;
+const RETRY: Duration = Duration::from_millis(50);
 /// The targets the window offers, in dBFS.
 pub const TARGETS: (f64, f64) = (-60.0, 0.0);
 /// The longest folder name, prefix or suffix.
 const NAME_LENGTH: usize = 32;
+
+// ── State ─────────────────────────────────
+/// Settings files that couldn't be read, until a save has put them aside.
+static UNREAD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 // ── Types ─────────────────────────────────
 /// Everything the app remembers. The options start as the core's own defaults, which are the CLI's too.
@@ -185,17 +198,45 @@ pub fn clean_name(typed: &str) -> String {
     typed.chars().filter(|c| !r#"\/:*?"<>|"#.contains(*c) && !c.is_control()).take(NAME_LENGTH).collect()
 }
 
-/// The saved settings, or the defaults when there are none yet or the file can't be read.
+/// The saved settings, or the defaults when there are none yet. A file that's there but can't be read gives the defaults
+/// too, and is kept: the next save puts it aside.
 pub fn load(dir: &Path) -> Settings {
-    let saved = fs::read_to_string(dir.join(FILE_NAME)).ok().and_then(|text| serde_json::from_str(&text).ok());
-    read(&saved.unwrap_or_default())
+    let path = dir.join(FILE_NAME);
+    let mut tries = 0..RETRIES;
+    let text = loop {
+        match fs::read_to_string(&path) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Settings::default(),
+            // Another program, such as a virus scanner, holds it for a moment.
+            Err(error) if error.kind() != ErrorKind::InvalidData && tries.next().is_some() => thread::sleep(RETRY),
+            text => break text.map_err(|error| error.to_string()),
+        }
+    };
+    match text.and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string())) {
+        Ok(saved) => read(&saved),
+        Err(error) => {
+            eprintln!("prepkit: can't read {}: {error}", path.display());
+            UNREAD.lock().unwrap_or_else(PoisonError::into_inner).push(path);
+            Settings::default()
+        }
+    }
 }
 
 /// Saves the settings through a temporary file, so a crash never leaves half of one.
 pub fn save(dir: &Path, settings: &Settings) -> Result<(), String> {
     let (path, temp) = (dir.join(FILE_NAME), dir.join(TEMP_NAME));
+    let mut unread = UNREAD.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut keep_unread = || {
+        if unread.contains(&path) {
+            match fs::rename(&path, dir.join(BROKEN_NAME)) {
+                Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+                _ => unread.retain(|kept| *kept != path),
+            }
+        }
+        Ok(())
+    };
     fs::create_dir_all(dir)
         .and_then(|()| fs::write(&temp, format!("{:#}\n", write(settings))))
+        .and_then(|()| keep_unread())
         .and_then(|()| fs::rename(&temp, &path))
         .map_err(|error| format!("Can't save {}: {error}", path.display()))
 }
@@ -214,6 +255,60 @@ mod tests {
         assert!(settings.preferences.close_to_tray && settings.preferences.check_for_updates);
         fs::write(folder.path().join(FILE_NAME), "{ not json").unwrap();
         assert_eq!(load(folder.path()), Settings::default());
+    }
+
+    /// Holds the settings file as a virus scanner does: nobody else can read it meanwhile.
+    #[cfg(windows)]
+    fn hold(dir: &Path) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new().read(true).share_mode(0).open(dir.join(FILE_NAME)).unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_is_read_after_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let saved = Settings { tool: Tool::AudioConvert, view: FileView::Grid, ..Settings::default() };
+        save(folder.path(), &saved).unwrap();
+        let held = hold(folder.path());
+        let scanner = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            drop(held);
+        });
+        assert_eq!(load(folder.path()), saved);
+        scanner.join().unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_cant_be_read_is_never_saved_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let saved = Settings { tool: Tool::AudioConvert, view: FileView::Grid, ..Settings::default() };
+        save(folder.path(), &saved).unwrap();
+        let before = fs::read(folder.path().join(FILE_NAME)).unwrap();
+        let held = hold(folder.path());
+        let mut settings = load(folder.path());
+        assert_eq!(settings, Settings::default());
+        settings.look.theme = Theme::Dark;
+        assert!(save(folder.path(), &settings).is_err(), "it's still held");
+        drop(held);
+        assert_eq!(fs::read(folder.path().join(FILE_NAME)).unwrap(), before);
+        // Twice, as the second one must not take the kept file's place.
+        save(folder.path(), &settings).unwrap();
+        save(folder.path(), &settings).unwrap();
+        assert_eq!(load(folder.path()), settings);
+        assert_eq!(fs::read(folder.path().join("settings.broken.json")).unwrap(), before);
+    }
+
+    #[test]
+    fn a_broken_file_is_kept_aside() {
+        for broken in [&b"{ not json"[..], &[0xff, 0xfe, 0x00]] {
+            let folder = tempfile::tempdir().unwrap();
+            fs::write(folder.path().join(FILE_NAME), broken).unwrap();
+            assert_eq!(load(folder.path()), Settings::default());
+            save(folder.path(), &Settings::default()).unwrap();
+            assert_eq!(fs::read(folder.path().join("settings.broken.json")).unwrap(), broken);
+        }
     }
 
     #[test]
