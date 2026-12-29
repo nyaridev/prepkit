@@ -99,10 +99,7 @@ what the tests can't.
 ## Releasing
 
 A `v*` tag builds a draft release with the installer, its signature and `prepkit-cli.exe`, which keeps that exact name:
-`prepkit.cmd` downloads it. Both `Cargo.toml` files carry the version. The first release needs the owner's key:
-
-1. The owner runs `node scripts/sign-release.mjs new-key <file outside this repo>`, keeps that file safe, and puts the
-   line it prints in `app/src/release.rs` in place of `None => None,`.
-2. The file's text becomes the repo's `SIGNING_KEY` secret on GitHub.
+`prepkit.cmd` downloads it. Both `Cargo.toml` files carry the version. Releases are
+signed with the owner's key: the repo's `SIGNING_KEY` secret and a file they keep.
 
 Losing the key strands every installed copy. Agents never make, read or upload it.

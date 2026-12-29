@@ -6,7 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="#install"><b>Install</b></a> ·
+  <a href="https://github.com/nyaridev/prepkit/releases/latest"><b>Download</b></a> ·
+  <a href="#install">Install</a> ·
   <a href="#use">Use</a> ·
   <a href="#command-line">Command line</a> ·
   <a href="#develop">Develop</a>
@@ -29,12 +30,11 @@ take the color of its edge and stay see-through, so the coin has no pale outline
 
 ## Install
 
-There's no release yet. To build the installer:
+1. Download `PrepKit-<version>-setup.exe` from the [latest release](https://github.com/nyaridev/prepkit/releases/latest).
+2. Run it. It installs for you only, without asking for an administrator. It isn't signed by Microsoft, so Windows may warn:
+   choose **More info**, then **Run anyway**.
 
-1. Install [Rust](https://rustup.rs) and [NSIS](https://nsis.sourceforge.io).
-2. Run `build.bat`.
-3. Run `release\PrepKit-<version>-setup.exe`. It installs for you only, without asking for an administrator. It isn't signed
-   by Microsoft, so Windows may warn: choose **More info**, then **Run anyway**.
+PrepKit looks for updates at start and every six hours, unless you turn that off, and installs one only when you click.
 
 ## Use
 

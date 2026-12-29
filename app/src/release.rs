@@ -17,11 +17,11 @@ use rune_update::transport::{HttpRequest, HttpResponse, Transport, UreqTransport
 use serde::Deserialize;
 
 // ── Constants ─────────────────────────────
-/// The owner's public key, in hex; none until there is one, and then the app never looks for updates. The private half is
+/// The owner's public key, in hex; without one the app never looks for updates. The private half is
 /// the release workflow's secret and a file the owner keeps. A build for trying the updater names a key of its own.
 const OWNER_KEY: Option<&str> = match option_env!("PREPKIT_TEST_KEY") {
     Some(key) => Some(key),
-    None => None,
+    None => Some("8660dc7aebc27b99df8cab9a8f8ff7eacf137bbebd140af3a881f8cec3521fb2"),
 };
 const RELEASES: &str = match option_env!("PREPKIT_TEST_RELEASES") {
     Some(releases) => releases,
