@@ -1,54 +1,84 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/banner-dark.svg" />
-    <img src="assets/brand/banner-light.svg" width="100%" alt="PrepKit — get game assets ready in one drop" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/banner-dark.png" />
+    <img src="assets/brand/banner-light.png" width="100%" alt="PrepKit: get game assets ready in one drop" />
   </picture>
 </p>
 
 <p align="center">
-  <a href="https://github.com/nyaridev/prepkit/releases/latest"><b>Download</b></a> ·
-  <a href="https://github.com/nyaridev/prepkit/releases">Releases</a> ·
-  <a href="#cli">CLI</a> ·
-  <a href="AGENTS.md">Agents</a> ·
-  <a href="LICENSE">MIT</a>
+  <a href="#install"><b>Install</b></a> ·
+  <a href="#use">Use</a> ·
+  <a href="#command-line">Command line</a> ·
+  <a href="#develop">Develop</a>
 </p>
 
-Drop files or folders, press one button. For Windows 10 and 11.
+- PrepKit is a desktop app for Windows 10 and 11 that gets images and sounds ready for a game.
+- **Pixel Fix** removes the light or dark edges sprites get when a game scales them.
+- **Audio Convert** makes sounds equally loud and can change their format.
+- A command line does the same for scripts and AI agents.
 
-- **Pixel Fix** fills transparent pixels with the nearest edge color, so sprites don't fringe when scaled. Overwrites
-  by default, or writes to `fixed/` or `fixed_<name>`.
-- **Audio Convert** normalizes loudness (RMS −14 dBFS or a peak target) into `normalized/` and can convert the format.
-  Needs [FFmpeg](https://ffmpeg.org), which PrepKit can download for you.
+For example, drop a folder with `coin.png` on **Pixel Fix** and press **Fix 1 image**. The see-through pixels around the coin
+take the color of its edge and stay see-through, so the coin has no pale outline in the game.
 
-For example, drop a folder with `coin.png` on Pixel Fix and press **Fix 1 image**. The see-through pixels around the coin
-take the color of its edge, and stay see-through.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/app-dark.png" />
+    <img src="docs/assets/app-light.png" width="100%" alt="Pixel Fix with ten images ready, and where to save them" />
+  </picture>
+</p>
 
 ## Install
 
-Download `PrepKit-<version>-setup.exe` from the [latest release](https://github.com/nyaridev/prepkit/releases/latest) and
-run it. It installs for you only, without asking for an administrator. The installer isn't signed with a Windows
-certificate, so SmartScreen may warn: **More info**, then **Run anyway**.
+There's no release yet. To build the installer:
 
-PrepKit stays in the tray when you close it, so it's quick to open again; Settings turns that off. It looks for a new
-version at start and every six hours, unless you turn that off too, and installs one only when you click.
+1. Install [Rust](https://rustup.rs) and [NSIS](https://nsis.sourceforge.io).
+2. Run `build.bat`.
+3. Run `release\PrepKit-<version>-setup.exe`. It installs for you only, without asking for an administrator. It isn't signed
+   by Microsoft, so Windows may warn: choose **More info**, then **Run anyway**.
 
-## CLI
+## Use
 
-The installer puts `prepkit-cli.exe` next to the app, in `%LOCALAPPDATA%\Programs\PrepKit`. It's also on the same page
-on its own, and needs no install. AI agents can run `prepkit.cmd` from this folder instead; it finds, builds or downloads
-the CLI ([AGENTS.md](AGENTS.md)).
+1. Choose **Pixel Fix** or **Audio Convert** at the top.
+2. Drop files or folders on the window.
+3. Choose where the results go.
+4. Press the button. Each file then says what was done to it.
+
+| | Pixel Fix | Audio Convert |
+| --- | --- | --- |
+| **Takes** | PNG, WebP, TIFF, BMP, GIF | WAV, OGG, MP3, FLAC, M4A, AAC, Opus, AIFF, WMA |
+| **Saves to** | The same file, a `fixed` folder, or a new name starting with `fixed_` | A `normalized` folder. Your files stay as they are |
+| **Also needs** | Nothing | [FFmpeg](https://ffmpeg.org), which PrepKit can download |
+
+**Pixel Fix replaces your files** unless you choose **Folder** or **Prefix**, so use it on exported images and not on your
+sources.
+
+PrepKit stays in the tray when you close it, so it's quick to open again. You can turn that off in Settings.
+
+## Command line
+
+The installer puts `prepkit-cli.exe` in `%LOCALAPPDATA%\Programs\PrepKit`:
 
 ```bash
-prepkit-cli pixel-fix <path> --recursive --output folder
-prepkit-cli audio-convert <path> --convert ogg
+prepkit-cli pixel-fix sprites --recursive --output folder
+prepkit-cli audio-convert sounds --convert ogg
 prepkit-cli --help
 ```
 
-`--json` prints one summary. Exit code `1` means something failed.
+`--json` prints one summary, and exit code `1` means something failed. AI agents can run `prepkit.cmd` in this folder, which
+finds, builds or downloads the command line by itself ([AGENTS.md](AGENTS.md)).
 
-## Build
+## Develop
 
-Needs [Rust](https://rustup.rs). `start-dev.bat` runs the app. `build.bat` makes the installer and the CLI in `release\`,
-and also needs [NSIS](https://nsis.sourceforge.io). `python -B scripts/check.py` tests it all, with Python and Node 22.
+1. Install [Rust](https://rustup.rs).
+2. Run `start-dev.bat` to build and open the app.
 
-<sub>Audio by [FFmpeg](https://ffmpeg.org), run but not shipped.</sub>
+| Command | What |
+| --- | --- |
+| `python -B scripts/check.py` | Lint and every test. Also needs Python and Node 22 |
+| `build.bat` | The installer and the command line, in `release\`. Needs [NSIS](https://nsis.sourceforge.io) |
+
+More is in [AGENTS.md](AGENTS.md) and the [decisions](docs/adr).
+
+## License
+
+[MIT](LICENSE). Audio is converted by [FFmpeg](https://ffmpeg.org), which PrepKit runs but doesn't include.
