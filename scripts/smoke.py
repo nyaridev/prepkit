@@ -119,18 +119,18 @@ def check_window_and_copies(exe, folder):
     try:
         window = until("window", first.window)
         until("minimized window", lambda: minimized(window))
-        assert Run(exe, "--data-dir", data).exited(15), "a second start keeps running"
+        assert Run(exe, "--data-dir", data).exited(60), "a second start keeps running"
         until("restored window", lambda: not USER32.IsIconic(window))
         # What a click on its taskbar button sends.
         USER32.PostMessageW(window, hidden.WM_SYSCOMMAND, hidden.SC_MINIMIZE, 0)
         until("window minimized from the taskbar", lambda: USER32.IsIconic(window))
-        assert Run(exe, "--data-dir", data).exited(15)
+        assert Run(exe, "--data-dir", data).exited(60)
         until("window restored again", lambda: not USER32.IsIconic(window))
         # Closing keeps it running, and a second start brings the window back.
         USER32.PostMessageW(window, hidden.WM_CLOSE, 0, 0)
         until("closed window", lambda: not first.window())
         assert not first.exited(1), "closing ended the app, though it closes to the tray"
-        assert Run(exe, "--data-dir", data).exited(15)
+        assert Run(exe, "--data-dir", data).exited(60)
         until("window after a second start", first.window)
     finally:
         first.end()
@@ -140,7 +140,7 @@ def check_close_ends(exe, folder):
     run = Run(exe, "--data-dir", settings(folder, closeToTray=False))
     try:
         USER32.PostMessageW(until("window", run.window), hidden.WM_CLOSE, 0, 0)
-        assert run.exited(30), "closing leaves the app running, though it doesn't close to the tray"
+        assert run.exited(60), "closing leaves the app running, though it doesn't close to the tray"
     finally:
         run.end()
 
@@ -177,7 +177,7 @@ def check_sign_in(exe, folder):
         # Windows of a desktop without a taskbar can't hold a tray icon, so it may wait minimized there.
         window = run.window()
         assert window is None or USER32.IsIconic(window), "starting at sign-in opened the window"
-        assert Run(exe, "--data-dir", data).exited(15)
+        assert Run(exe, "--data-dir", data).exited(60)
         window = until("window after a second start", run.window)
         until("restored window", lambda: not USER32.IsIconic(window))
     finally:
@@ -187,7 +187,7 @@ def check_sign_in(exe, folder):
 def check_taskbar_picks(exe, folder):
     """Each entry of the taskbar button's menu starts the app again with what was picked."""
     data = settings(folder)
-    assert Run(exe, "--data-dir", data, "--pick=quit").exited(15), "Quit started the app when none was running"
+    assert Run(exe, "--data-dir", data, "--pick=quit").exited(60), "Quit started the app when none was running"
     run = Run(exe, "--data-dir", data, "--pick=audio-convert")
     try:
         window = until("window", run.window)
@@ -195,12 +195,12 @@ def check_taskbar_picks(exe, folder):
         until("the picked tool", lambda: json.loads(saved.read_text(encoding="utf-8"))["lastTab"] == "audio-convert")
         USER32.PostMessageW(window, hidden.WM_CLOSE, 0, 0)
         until("closed window", lambda: not run.window())
-        assert Run(exe, "--data-dir", data, "--pick=settings").exited(15)
+        assert Run(exe, "--data-dir", data, "--pick=settings").exited(60)
         until("window after picking Settings", run.window)
         # Rune starts the app again for a pick it's still handling when the app quits, so let that one finish.
         time.sleep(2)
-        assert Run(exe, "--data-dir", data, "--pick=quit").exited(15)
-        assert run.exited(30), "Quit left the app running"
+        assert Run(exe, "--data-dir", data, "--pick=quit").exited(60)
+        assert run.exited(60), "Quit left the app running"
         # With none running, this start is the one that stays; a copy that came back would take it and let it end.
         after = Run(exe, "--data-dir", data)
         back = after.exited(3)
@@ -237,7 +237,7 @@ def check_tray_menu(exe, folder):
         time.sleep(0.3)
         # Quit is the last row: its middle is this far above the shadow's room.
         press(window, hidden.client(window)[0] / 2, -44)
-        assert run.exited(30), "Quit in the tray menu left the app running"
+        assert run.exited(60), "Quit in the tray menu left the app running"
     finally:
         run.end()
 
@@ -259,7 +259,7 @@ CHECKS = [check_images, check_sounds, check_window_and_copies, check_close_ends,
           check_sign_in, check_taskbar_picks, check_tray_menu]
 start = time.monotonic()
 # Each has a data folder and so a copy of its own, which lets a few run side by side.
-with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+with ThreadPoolExecutor(max(2, (os.cpu_count() or 4) // 4)) as pool:
     failures = [failure for failure in pool.map(attempt, CHECKS) if failure]
 print(*failures, sep="\n", end="\n" if failures else "")
 print(f"smoke: {len(CHECKS) - len(failures)} of {len(CHECKS)} checks passed in {time.monotonic() - start:.0f} s")

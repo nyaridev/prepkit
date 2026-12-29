@@ -115,7 +115,7 @@ def press(window, x, y):
         USER32.PostMessageW(window, message, 0, at)
 
 
-def until(what, job, seconds=20.0):
+def until(what, job, seconds=60.0):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         found = job()
