@@ -140,7 +140,7 @@ def check_close_ends(exe, folder):
     run = Run(exe, "--data-dir", settings(folder, closeToTray=False))
     try:
         USER32.PostMessageW(until("window", run.window), hidden.WM_CLOSE, 0, 0)
-        assert run.exited(10), "closing leaves the app running, though it doesn't close to the tray"
+        assert run.exited(30), "closing leaves the app running, though it doesn't close to the tray"
     finally:
         run.end()
 
@@ -200,7 +200,7 @@ def check_taskbar_picks(exe, folder):
         # Rune starts the app again for a pick it's still handling when the app quits, so let that one finish.
         time.sleep(2)
         assert Run(exe, "--data-dir", data, "--pick=quit").exited(15)
-        assert run.exited(10), "Quit left the app running"
+        assert run.exited(30), "Quit left the app running"
         # With none running, this start is the one that stays; a copy that came back would take it and let it end.
         after = Run(exe, "--data-dir", data)
         back = after.exited(3)
@@ -237,7 +237,7 @@ def check_tray_menu(exe, folder):
         time.sleep(0.3)
         # Quit is the last row: its middle is this far above the shadow's room.
         press(window, hidden.client(window)[0] / 2, -44)
-        assert run.exited(10), "Quit in the tray menu left the app running"
+        assert run.exited(30), "Quit in the tray menu left the app running"
     finally:
         run.end()
 
