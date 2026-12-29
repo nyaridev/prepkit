@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "prepkit"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iro-ui",
  "prepkit-core",
@@ -649,7 +649,7 @@ dependencies = [
 
 [[package]]
 name = "prepkit-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "image",
