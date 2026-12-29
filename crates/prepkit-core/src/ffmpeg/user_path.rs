@@ -45,7 +45,7 @@ pub fn add(_dir: &Path) -> anyhow::Result<bool> {
 
 #[cfg(windows)]
 fn decode(bytes: &[u8]) -> String {
-    let wide: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    let wide: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
     String::from_utf16_lossy(&wide).trim_end_matches('\0').to_string()
 }
 
